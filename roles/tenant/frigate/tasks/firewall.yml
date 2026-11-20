@@ -1,0 +1,28 @@
+---
+# Frigate uses host networking (frigate.yml), so its ports are no longer confined by
+# per-address Docker port bindings; this nftables policy does it instead. Applied before
+# the container is (re)created, so no port is ever exposed on the wrong VLAN.
+- name: Install nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+    update_cache: true
+
+- name: Render the nftables policy
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0755"
+    validate: nft -c -f %s
+  notify: Reload nftables
+
+- name: Enable nftables
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started
+
+# Flushed here, so the policy is live before frigate.yml switches the container to host
+# networking.
+- name: Apply the nftables policy before Frigate goes on the host network
+  ansible.builtin.meta: flush_handlers

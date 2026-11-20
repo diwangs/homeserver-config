@@ -1,0 +1,34 @@
+#!/bin/sh
+{{ ansible_managed | comment }}
+# Keep go2rtc's WebRTC UDP listeners in step with the dmz NIC's addresses.
+#
+# go2rtc (patched, tasks/go2rtc.yml) binds one UDP socket per address of
+# {{ frigate_webrtc_interface }} on 8555, once, at startup. After an ISP prefix change the new GUA
+# has no UDP listener and the old one is still advertised. This compares the interface's global
+# addresses with the addresses go2rtc actually listens on, and restarts go2rtc alone (its s6
+# service inside the container, not all of Frigate) when they differ. Comparing against the
+# live sockets keeps no state and ignores DHCPv6 lifetime refreshes, which don't change the set.
+# Run every minute by go2rtc-udp-watchdog.timer.
+set -eu
+
+iface={{ frigate_webrtc_interface | quote }}
+port=8555
+
+# Tentative addresses can't be bound yet (go2rtc would skip them too); wait for DAD.
+want=$(ip -6 -o addr show dev "$iface" scope global -tentative \
+  | awk '{ split($4, a, "/"); print a[1] }' | sort -u)
+have=$(ss -Hlnu "sport = :$port" \
+  | awk '{ print $4 }' | sed -E 's/^\[(.*)\]:[0-9]+$/\1/' | sort -u)
+
+[ "$want" = "$have" ] && exit 0
+
+# No listener at all: go2rtc is down or still starting (or Frigate is restarting). s6 and
+# Docker handle that; restarting here would only race them.
+if [ -z "$have" ]; then
+  echo "no UDP listener on :$port yet; leaving go2rtc alone"
+  exit 0
+fi
+
+oneline() { printf '%s\n' "$1" | tr '\n' ' ' | sed 's/ $//'; }
+echo "go2rtc UDP listeners [$(oneline "$have")] differ from $iface addresses [$(oneline "$want")]; restarting go2rtc"
+docker exec frigate /command/s6-svc -r /run/service/go2rtc

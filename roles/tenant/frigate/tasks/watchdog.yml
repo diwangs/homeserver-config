@@ -1,0 +1,24 @@
+---
+# go2rtc binds its WebRTC UDP listeners to the dmz NIC's addresses once, at startup; this
+# timer restarts go2rtc when those addresses change (ISP prefix rotation). See the script.
+- name: Install the go2rtc UDP watchdog script
+  ansible.builtin.template:
+    src: go2rtc-udp-watchdog.sh.j2
+    dest: /usr/local/sbin/go2rtc-udp-watchdog
+    mode: "0755"
+
+- name: Install the go2rtc UDP watchdog units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - go2rtc-udp-watchdog.service
+    - go2rtc-udp-watchdog.timer
+
+- name: Enable the go2rtc UDP watchdog timer
+  ansible.builtin.systemd_service:
+    name: go2rtc-udp-watchdog.timer
+    enabled: true
+    state: started
+    daemon_reload: true

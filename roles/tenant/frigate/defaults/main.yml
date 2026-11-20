@@ -1,14 +1,53 @@
 ---
-# Frigate's dmz (VLAN 6) ULA: the frigate-dmz lease (hostid 22) in host_vars/prydwen.yml,
-# where go2rtc's WebRTC media port (8555) is reachable from the LAN and from the
-# BunkerWeb edge, which relays remote clients' TCP 8555 (IPv4 and IPv6) here.
-frigate_dmz_address: fd5a:715f:1edc:a706::22
+# Frigate's image. go2rtc is bundled in it; tasks/go2rtc.yml checks the bundled version
+# against frigate_go2rtc_version before mounting the patched build over it.
+frigate_image: ghcr.io/blakeblackshear/frigate:0.18.2
 
-# go2rtc WebRTC ICE candidates (templates/config.yaml.j2). Under Docker NAT go2rtc can't
-# discover its own addresses, so they are listed: the dmz ULA for LAN clients (UDP or
-# TCP), and frigate-webrtc.us, a CNAME to the edge, for remote clients (TCP only, via
-# the edge's relay). No stun: candidate: nothing forwards 8555 from the internet to
-# this guest directly.
+# Patched go2rtc (tasks/go2rtc.yml), built on this guest from the exact upstream commit
+# Frigate bundles and bind-mounted over the bundled binary. When bumping frigate_image, update
+# these to the bundled version (the play fails if they differ) and drop each patch once
+# upstream has the fix.
+frigate_go2rtc_version: "1.9.14"
+frigate_go2rtc_commit: b5948cfb25404cc5cb37b166ecaa2dca20b11d4b # tag v1.9.14
+# go2rtc 1.9.14's go.mod asks for Go 1.24; pinned by digest so a rebuild is reproducible.
+frigate_go2rtc_builder_image: "golang:1.24.13-bookworm@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac"
+frigate_go2rtc_dir: /opt/go2rtc
+# Applied in order, from files/:
+#   - go2rtc-udp-ipv6.patch: stock go2rtc can't open its per-address WebRTC UDP listeners on
+#     IPv6 (unbracketed "ip:port"), so the IPv6-only dmz NIC got no UDP on 8555.
+#   - go2rtc-candidate-order.patch: send the configured candidates (stun:8555, IPv4 via the
+#     edge) after the gathered ones. Their order was a race, and Firefox settles on the first
+#     pair that answers, so it picked IPv4 TCP over direct IPv6 UDP about two times in three.
+frigate_go2rtc_patches:
+  - go2rtc-udp-ipv6.patch
+  - go2rtc-candidate-order.patch
+
+# Frigate runs with host networking (tasks/frigate.yml), so go2rtc sees this guest's real
+# addresses. It gathers its own WebRTC host candidates, limited to this interface (the dmz,
+# VLAN 6): the dmz ULA ::22 for LAN clients and the dmz GUA ::22 for remote IPv6 clients,
+# both on 8555, UDP and TCP. The GUA follows ISP prefix changes on its own (no STUN).
+# The router opens WAN -> ::22 8555 (rule_frigate_webrtc, host_vars/prydwen.yml).
+frigate_webrtc_interface: eth6
+
+# STUN servers go2rtc asks for its public IPv4 (the stun:8555 candidate below), in order:
+# the first that answers wins, cached for 5 minutes (3 s timeout each).
+# IPv4 literals on purpose: go2rtc takes a single address from one UDP query, and given a
+# dual-stack hostname it would ask over IPv6 and get the dmz GUA, which go2rtc already
+# gathers itself. Over IPv4 the reply is the router's WAN address.
+# Cloudflare (stun.cloudflare.com), then Google (stun.l.google.com) as a fallback; if
+# neither ever answers, the stun:8555 candidate is left out.
+frigate_webrtc_stun_servers:
+  - "162.159.207.0:3478" # Cloudflare
+  - "74.125.250.129:19302" # Google
+
+# Extra go2rtc WebRTC ICE candidates (templates/config.yaml.j2), on top of the host
+# candidates go2rtc gathers on frigate_webrtc_interface. Only IPv4 needs one: this guest's
+# IPv4 is private (eth4, iot VLAN) behind the router's NAT, so go2rtc can't see the WAN
+# address. The router forwards WAN tcp 8555 to the BunkerWeb edge through Jool, and the
+# edge relays it to go2rtc on the dmz ULA: remote IPv4 clients, TCP only.
+# All candidates are literal IPs, so every browser uses them (Firefox ignores hostname
+# candidates that aren't mDNS .local, RFC 8839; none are listed).
+# Never leave this empty: Frigate then adds stun:8555 back by itself. To list nothing, use an
+# entry without a port (e.g. "none"), which go2rtc skips.
 frigate_webrtc_candidates:
-  - "[{{ frigate_dmz_address }}]:8555"
-  - "{{ frigate_webrtc_hostname }}:8555"
+  - "stun:8555" # IPv4 via STUN server, relayed by the edge

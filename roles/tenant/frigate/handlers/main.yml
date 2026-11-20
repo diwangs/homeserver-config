@@ -1,7 +1,7 @@
 ---
 # Apply a Caddyfile change. Notified from caddy.yml and flushed there (before the
 # Frigate container is created) so Caddy re-binds off 0.0.0.0:5000 onto the ULA,
-# freeing 127.0.0.1:5000 for Frigate's published port. A full restart (not reload)
+# freeing IPv4 :5000 for Frigate's nginx (host networking). A full restart (not reload)
 # guarantees the old all-interfaces listener is torn down first.
 - name: Restart caddy
   ansible.builtin.service:
@@ -13,3 +13,10 @@
 - name: Restart Frigate
   ansible.builtin.command: docker restart frigate
   changed_when: true
+
+# Re-read /etc/nftables.conf, which replaces only the `frigate` table (Docker's tables are
+# left alone). Notified from firewall.yml and flushed there, before the container is created.
+- name: Reload nftables
+  ansible.builtin.systemd_service:
+    name: nftables
+    state: reloaded

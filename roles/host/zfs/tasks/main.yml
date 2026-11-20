@@ -64,6 +64,9 @@
       canmount: "off"
 
 # TODO: is this going to call `zfs set`?
+# atime off: with atime on (even relatime), plain reads through the guests' mounts and
+# SMB shares turn into metadata writes, and each one commits a txg to every raidz
+# member, which keeps the HDDs from ever reaching the hd-idle/-S spindown timeout.
 - name: Trigger load-key generation by updating cache
   community.general.zfs:
     name: frontpanel-pool/frontpanel-dataset
@@ -71,5 +74,6 @@
     extra_zfs_properties:
       canmount: "on"
       mountpoint: /mnt/frontpanel-pool/frontpanel-dataset
+      atime: "off"
 
 # TODO: a restart must happen before the key is loaded

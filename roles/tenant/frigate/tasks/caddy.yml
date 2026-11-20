@@ -4,13 +4,13 @@
     dest: /etc/caddy/Caddyfile
     mode: "0644"
     content: |
-      # IPv6 -> IPv4 front for Frigate's unauthenticated web UI. Frigate now binds
-      # 5000 on IPv4 loopback only (see config_frigate.yml), so Caddy listens on the
-      # backend (VLAN 3) ULA over IPv6 and proxies to it. The http:// prefix keeps
-      # the listener plaintext. The host in the site address is only a request
-      # matcher — Caddy still binds every interface unless told otherwise, which
-      # would grab 0.0.0.0:5000 and collide with Frigate's 127.0.0.1:5000 publish.
-      # `bind` pins the listener to the ULA so loopback:5000 stays free for Frigate.
+      # IPv6 -> IPv4 front for Frigate's unauthenticated web UI. Frigate's nginx is
+      # IPv4-only (host networking: 0.0.0.0:5000, dropped off loopback by nftables, see
+      # firewall.yml), so Caddy listens on the backend (VLAN 3) ULA over IPv6 and
+      # proxies to it. The http:// prefix keeps the listener plaintext. The host in the
+      # site address is only a request matcher — Caddy still binds every interface
+      # unless told otherwise, which would grab 0.0.0.0:5000 and collide with Frigate.
+      # `bind` pins the listener to the ULA so IPv4 :5000 stays free for Frigate.
       http://[fd5a:715f:1edc:a703::22]:5000 {
         bind fd5a:715f:1edc:a703::22
         reverse_proxy 127.0.0.1:5000
@@ -24,7 +24,7 @@
     update_cache: true
 
 # Apply a Caddyfile change now, before frigate.yml creates the container —
-# otherwise the stale Caddy still holds 0.0.0.0:5000 and the publish of
-# 127.0.0.1:5000 fails with "address already in use".
-- name: Apply Caddy config before Frigate binds loopback:5000
+# otherwise a stale Caddy still holding 0.0.0.0:5000 makes Frigate's nginx fail to
+# bind it ("address already in use").
+- name: Apply Caddy config before Frigate binds :5000
   ansible.builtin.meta: flush_handlers

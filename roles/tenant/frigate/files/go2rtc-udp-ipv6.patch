@@ -1,0 +1,28 @@
+go2rtc: bracket IPv6 addresses for the per-address WebRTC UDP listeners
+
+Against go2rtc v1.9.14 (b5948cfb), the version Frigate 0.18.2 bundles. newUDPMux builds
+"<ip>:<port>" with fmt.Sprintf, which is unparseable for IPv6 ("2600:...::22:8555"):
+net.ListenPacket fails, the error is discarded, and an IPv6-only interface (Frigate's dmz
+NIC) gets no UDP listener on 8555. net.JoinHostPort adds the brackets. fmt was used only
+there, so its import goes too. Drop this patch once upstream go2rtc fixes newUDPMux.
+
+
+--- a/pkg/webrtc/api.go
++++ b/pkg/webrtc/api.go
+@@ -1,7 +1,6 @@
+ package webrtc
+ 
+ import (
+-	"fmt"
+ 	"net"
+ 	"slices"
+ 
+@@ -211,7 +210,7 @@
+ 	var addrs []string
+ 	if host == "" {
+ 		for _, ip := range filters.NetIPs() {
+-			addrs = append(addrs, fmt.Sprintf("%s:%s", ip, port))
++			addrs = append(addrs, net.JoinHostPort(ip.String(), port))
+ 		}
+ 	} else {
+ 		addrs = []string{address}

@@ -166,8 +166,8 @@ prydwen_uci_absent_sections:
     type: rule
     find:
       name: Allow-Nextcloud
-  # Frigate's WebRTC media is relayed over TCP by the BunkerWeb edge (port 8555, then go2rtc
-  # on frigate's dmz NIC), so its direct opening and its ddns record go too.
+  # The old direct opening for Frigate's WebRTC and its ddns record. IPv6 WebRTC is opened
+  # again as rule_frigate_webrtc (Allow-Frigate-WebRTC-IPv6); IPv4 goes through the edge.
   - config: ddns
     type: service
     find:
@@ -907,8 +907,9 @@ prydwen_uci_sections:
   # WAN -> DMZ is closed by default (no wan->dmz forwarding); each public host is
   # opened here by its stable interface identifier. "::xx/-56" matches that suffix under
   # whatever /56 the ISP currently delegates (the 6 is the dmz's ip6hint).
-  # The BunkerWeb edge, directly reachable: 80/443 for the *.us sites, 8555 for Frigate's
-  # WebRTC media (TCP relay on the edge). IPv4 arrives through the Jool-bound DNATs below.
+  # The BunkerWeb edge, directly reachable: 80/443 for the *.us sites. IPv4 arrives through
+  # the Jool-bound DNATs below, which also carry Frigate's IPv4 WebRTC media (8555, TCP relay
+  # on the edge); IPv6 WebRTC goes straight to Frigate (rule_frigate_webrtc).
   - config: firewall
     type: rule
     name: rule_bunkerweb
@@ -917,10 +918,26 @@ prydwen_uci_sections:
       proto: [tcp]
       src: wan
       dest: dmz
-      dest_port: "80 443 8555"
+      dest_port: "80 443"
       target: ACCEPT
       family: ipv6
       dest_ip: ["0:0:0:6::2b/-56"]
+  # Frigate's WebRTC media over IPv6, straight to go2rtc on Frigate's dmz GUA (UDP and TCP).
+  # go2rtc gathers that GUA itself (host networking), so remote IPv6 clients get a literal
+  # address every browser uses. Signaling stays behind the edge (HA); 8555 only accepts
+  # ICE/DTLS for sessions negotiated there. Frigate's other ports are dropped in the guest.
+  - config: firewall
+    type: rule
+    name: rule_frigate_webrtc
+    find: { name: Allow-Frigate-WebRTC-IPv6 }
+    value:
+      proto: [tcp, udp]
+      src: wan
+      dest: dmz
+      dest_port: "8555"
+      target: ACCEPT
+      family: ipv6
+      dest_ip: ["0:0:0:6::22/-56"]
   # The IPv6 half of that path: Jool (nat64 zone) opens the translated connection to the edge's
   # ULA, and there is deliberately no zone-wide nat64 -> dmz forwarding, so allow exactly these
   # ports to exactly that host (replies ride the existing dmz -> nat64 forwarding).

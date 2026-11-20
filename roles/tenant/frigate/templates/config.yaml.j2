@@ -13,16 +13,33 @@ go2rtc:
       # Could be natively used by WebRTC albeit at lower audio bitrate (8kHz)
       # Alternative 1: AAC -> MSE, no two-way audio 
       # Alternative 2: ffmpeg restream -> CPU load, buggy two way audio
-      - {{ frigate_cam_indoor_stream }}
+      # Two connections: the camera allows one backchannel (two-way audio) session and
+      # answers a second one's DESCRIBE with 404. If the always-on stream held it, go2rtc
+      # would reconnect that stream when someone talks, racing the camera's release of the
+      # old session ("wrong response on DESCRIBE"). So the first never asks for it and the
+      # second, dialed only for a talking client, owns it alone.
+      - {{ frigate_cam_indoor_stream }}#backchannel=0
+      - {{ frigate_cam_indoor_stream }}#backchannel=1
     cam_outdoor:
       # H.264 + PCMA
       # ffmpeg to reduce visual glitches
       - {{ frigate_cam_outdoor_stream }}
   webrtc:
+    # Only for the stun:8555 candidate's public-address lookup and go2rtc's own gathering;
+    # see frigate_webrtc_stun_servers.
+    ice_servers:
+      - urls:
+{% for server in frigate_webrtc_stun_servers %}
+          - {{ ("stun:" ~ server) | to_json }}
+{% endfor %}
     candidates:
 {% for candidate in frigate_webrtc_candidates %}
       - {{ candidate | to_json }}
 {% endfor %}
+    # Host candidates only from the dmz NIC (its ULA and GUA): not the backend (eth3) or
+    # the iot VLAN's private IPv4 (eth4). See frigate_webrtc_interface.
+    filters:
+      interfaces: [{{ frigate_webrtc_interface | to_json }}]
 
 cameras:
   cam_indoor:

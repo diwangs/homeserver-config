@@ -31,15 +31,10 @@ proxmox_lxc:
   # The ::22 management address (inventory ansible_host) and the GUA come from the
   # router's DHCPv6 reservation, keyed to this guest's DUID + per-interface IAID.
   networkd_interfaces: [eth3, eth6]
-# roles/common/docker_host. Frigate runs on a bridge with per-host-IP published ports
-# (WebRTC media on the DMZ, everything else on backend). NAT66 requires Docker's
-# ip6tables and an IPv6-enabled bridge.
+# roles/common/docker_host. Frigate runs with host networking (no bridge), so go2rtc
+# sees the dmz GUA itself; an nftables policy in the guest keeps each port on its VLAN
+# (roles/tenant/frigate, tasks/firewall.yml). Portainer uses the backend ipvlan below.
 docker_host_ip6tables: true
-# Dedicated bridge for the Frigate container. The internal ULA is NAT66'd to the
-# host; reachability is via the published ports bound to the host's eth3/eth6 ULAs.
-docker_host_bridge_network:
-  name: frigate-net
-  subnet: fd00:f81a:7e::/64 # container-internal, NAT66'd to host
 docker_host_ipvlan_network:
   name: backend
   parent: eth3

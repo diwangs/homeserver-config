@@ -1,0 +1,37 @@
+#!/usr/sbin/nft -f
+{{ ansible_managed | comment }}
+# Inbound policy for the Frigate guest. Frigate runs with host networking, so its services
+# listen on every interface; this keeps each one on its VLAN (what per-address Docker port
+# bindings did before):
+#   eth3 backend (VLAN 3): Caddy (Frigate UI, 5000), go2rtc API (1984), RTSP restream (8554)
+#   eth6 dmz (VLAN 6):     go2rtc WebRTC media (8555, UDP and TCP), LAN and internet
+#   eth4 iot (VLAN 4):     nothing inbound (Frigate only connects out, to cameras and MQTT)
+# Frigate's nginx (5000, 8971) is IPv4-only, so it is reachable only from loopback (Caddy)
+# and eth4, where it is dropped. go2rtc's API can run commands (exec: sources), so 1984
+# must never be reachable outside the backend.
+#
+# Only this table is replaced on reload: no `flush ruleset`, which would also wipe the
+# tables Docker keeps through iptables-nft.
+table inet frigate
+delete table inet frigate
+
+table inet frigate {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    iif lo accept
+    ct state established,related accept
+    ct state invalid drop
+
+    # Neighbour discovery and router advertisements (IPv6 breaks without them), ping.
+    meta l4proto { icmp, ipv6-icmp } accept
+
+    # DHCPv6 replies (systemd-networkd on eth3/eth6) come from the router's link-local
+    # address and don't match the multicast solicit in conntrack. DHCPv4 on eth4.
+    iifname { "eth3", "eth6" } ip6 saddr fe80::/10 udp dport 546 accept
+    iifname "eth4" udp dport 68 accept
+
+    iifname "eth3" tcp dport { 5000, 1984, 8554 } accept
+    iifname "{{ frigate_webrtc_interface }}" meta l4proto { tcp, udp } th dport 8555 accept
+  }
+}

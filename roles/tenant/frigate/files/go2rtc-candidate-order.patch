@@ -1,0 +1,39 @@
+go2rtc: send configured WebRTC candidates after the gathered ones
+
+Against go2rtc v1.9.14 (b5948cfb), the version Frigate 0.18.2 bundles. After the answer,
+asyncHandler sends the configured candidates (webrtc.candidates, e.g. stun:8555) from one
+goroutine while pion's gathering callback sends this host's own candidates from another, so
+their order on the websocket is a scheduling race. Firefox settles on the first pair that
+answers, within milliseconds and before checking the rest, so it used whichever list arrived
+first: here the IPv4 TCP path through the BunkerWeb edge instead of direct IPv6 UDP, about
+two times in three. Waiting for gathering to complete (capped at one second) before sending
+the configured candidates makes the host's own addresses arrive first. Drop this patch once
+upstream orders them.
+
+--- a/internal/webrtc/webrtc.go
++++ b/internal/webrtc/webrtc.go
+@@ -4,6 +4,7 @@
+ 	"errors"
+ 	"net"
+ 	"strings"
++	"time"
+ 
+ 	"github.com/AlexxIT/go2rtc/internal/api"
+ 	"github.com/AlexxIT/go2rtc/internal/api/ws"
+@@ -234,6 +235,16 @@
+ 
+ 	sendAnswer.Done(nil)
+ 
++	// Send the configured candidates only after the gathered ones (or after a second, so a
++	// slow STUN lookup can't stall them). pion delivers every gathered candidate, each written
++	// to the websocket synchronously above, before it signals gathering complete. Clients that
++	// settle on the first pair that answers (Firefox) then try this host's own addresses
++	// first instead of whichever list the scheduler happened to send first.
++	select {
++	case <-pion.GatheringCompletePromise(pc):
++	case <-time.After(time.Second):
++	}
++
+ 	asyncCandidates(tr, conn)
+ 
+ 	return nil

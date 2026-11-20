@@ -14,9 +14,11 @@ bad-behavior bans) on LXC 110 in the dmz, the TLS-terminating edge for:
 | `dav.us.example.org` | dav (CT111) `fd5a:715f:1edc:a706::2c` — Radicale, CalDAV/CardDAV, via a host nginx stream relay |
 | `hass.us.example.org` | hass (CT113) `[fd5a:715f:1edc:a703::24]:8123` — Home Assistant itself. The exception: its **backend** ULA and port 8123, over the router's dmz → backend forwarding (see `roles/tenant/hass/README.md`) |
 
-It also relays **Frigate's WebRTC media** (`frigate-webrtc.us.example.org:8555`, TCP only) at L4
-with an nginx stream server to go2rtc on Frigate's dmz ULA (`bunkerweb_frigate_webrtc_upstream`,
-`fd5a:715f:1edc:a706::22`). BunkerWeb itself is not involved (it is not HTTP).
+It also relays **Frigate's IPv4 WebRTC media** (the router's WAN IPv4, port 8555, TCP only, arriving
+through Jool) at L4 with an nginx stream server to go2rtc on Frigate's dmz ULA
+(`bunkerweb_frigate_webrtc_upstream`, `fd5a:715f:1edc:a706::22`). BunkerWeb itself is not involved
+(it is not HTTP). IPv6 WebRTC skips the edge: the router opens Frigate's dmz GUA directly
+(`roles/tenant/frigate/README.md`).
 
 Every public HTTP(S) service is behind the edge. Home Assistant used to be reached directly as
 `hass-us.example.org` (own TLS, `Allow-Hass`) and Nextcloud likewise; both exceptions are gone.

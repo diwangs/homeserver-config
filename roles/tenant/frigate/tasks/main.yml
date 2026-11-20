@@ -22,5 +22,17 @@
   vars:
     portainer_network: backend
 
+# Before frigate.yml: the container uses host networking and relies on this policy.
+- name: Set up the firewall
+  ansible.builtin.import_tasks: firewall.yml
+
+# Before frigate.yml: the container bind-mounts the patched binary.
+- name: Build the patched go2rtc
+  ansible.builtin.import_tasks: go2rtc.yml
+
 - name: Set up Frigate
   ansible.builtin.import_tasks: frigate.yml
+
+# After frigate.yml: it acts on the running container.
+- name: Set up the go2rtc UDP watchdog
+  ansible.builtin.import_tasks: watchdog.yml

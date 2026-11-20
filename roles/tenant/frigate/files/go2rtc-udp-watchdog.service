@@ -1,0 +1,10 @@
+# Restarts go2rtc (inside the Frigate container) when its WebRTC UDP listeners no longer
+# match the dmz NIC's addresses, e.g. after an ISP prefix change. See the script.
+[Unit]
+Description=Re-bind go2rtc's WebRTC UDP listeners after a dmz address change
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/go2rtc-udp-watchdog

@@ -26,7 +26,8 @@ let
   # Plain HTTP: the admin password crosses the LAN in the clear, see the README.
   uiBindAddress = site.uiBindAddress;
 
-  # WebRTC media for Frigate (frigate-webrtc.us:8555, TCP only), relayed at L4 by a host
+  # Frigate's IPv4 WebRTC media (the router's WAN IPv4:8555 through Jool, TCP only; IPv6
+  # goes straight to Frigate's GUA), relayed at L4 by a host
   # nginx stream server, because a kernel DNAT cannot cross into go2rtc's IPv6 listener from
   # a different guest. BunkerWeb is not involved (it is not HTTP).
   webrtcPort = 8555;

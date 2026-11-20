@@ -1,0 +1,81 @@
+---
+# Build go2rtc with frigate_go2rtc_patches (files/) and mount it over the binary bundled in
+# Frigate's image (frigate.yml). Frigate's own /config/go2rtc override can't be used: /config
+# is the CIFS share, mounted file_mode=0660, so nothing there is executable.
+# See frigate_go2rtc_* in defaults/main.yml.
+
+# The patch is against one upstream commit. If frigate_image now bundles another go2rtc,
+# stop before mounting a binary built from the wrong version over it.
+- name: Read the go2rtc version bundled in the Frigate image
+  ansible.builtin.command: >-
+    docker run --rm --pull missing --entrypoint /usr/local/go2rtc/bin/go2rtc
+    {{ frigate_image }} -version
+  register: frigate_go2rtc_bundled
+  changed_when: false
+
+- name: Require the bundled go2rtc to match the patched build
+  ansible.builtin.assert:
+    that:
+      - >-
+        ('version ' ~ frigate_go2rtc_version ~ ' (' ~ frigate_go2rtc_commit[:7] ~ ')')
+        in frigate_go2rtc_bundled.stdout
+    fail_msg: >-
+      {{ frigate_image }} bundles "{{ frigate_go2rtc_bundled.stdout }}", but the patch is
+      built for go2rtc {{ frigate_go2rtc_version }} ({{ frigate_go2rtc_commit[:7] }}). Update
+      frigate_go2rtc_version/_commit (and the patch, if needed), or drop the patch if
+      upstream has fixed newUDPMux.
+    quiet: true
+
+- name: Create the go2rtc build directory
+  ansible.builtin.file:
+    path: "{{ frigate_go2rtc_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Copy the go2rtc patches
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ frigate_go2rtc_dir }}/{{ item }}"
+    mode: "0644"
+  loop: "{{ frigate_go2rtc_patches }}"
+  register: frigate_go2rtc_patch
+
+# What the binary was built from; a change to any of it triggers a rebuild (the patch list
+# too, so dropping a patch rebuilds without it).
+- name: Record the go2rtc build inputs
+  ansible.builtin.copy:
+    content: |
+      commit {{ frigate_go2rtc_commit }}
+      builder {{ frigate_go2rtc_builder_image }}
+      patches {{ frigate_go2rtc_patches | join(' ') }}
+    dest: "{{ frigate_go2rtc_dir }}/build-inputs"
+    mode: "0644"
+  register: frigate_go2rtc_inputs
+
+- name: Check for a built go2rtc
+  ansible.builtin.stat:
+    path: "{{ frigate_go2rtc_dir }}/go2rtc"
+  register: frigate_go2rtc_binary
+
+# Fetches only the pinned commit, applies the patches in order, and builds the way upstream's
+# scripts/build.sh does (static, stripped). The new binary replaces the old one only once it
+# has built and runs; the restart makes the container pick it up.
+- name: Build the patched go2rtc
+  ansible.builtin.command: >-
+    docker run --rm
+    -v {{ frigate_go2rtc_dir }}:/out
+    -e CGO_ENABLED=0
+    {{ frigate_go2rtc_builder_image }}
+    sh -euc '
+    git init --quiet /src && cd /src;
+    git fetch --quiet --depth 1 https://github.com/AlexxIT/go2rtc.git {{ frigate_go2rtc_commit }};
+    git checkout --quiet FETCH_HEAD;
+    {% for patch in frigate_go2rtc_patches %}git apply /out/{{ patch }}; {% endfor %}
+    go build -ldflags "-s -w" -trimpath -o /out/go2rtc.new .;
+    /out/go2rtc.new -version;
+    mv /out/go2rtc.new /out/go2rtc'
+  when: >-
+    frigate_go2rtc_patch is changed or frigate_go2rtc_inputs is changed
+    or not frigate_go2rtc_binary.stat.exists
+  changed_when: true
+  notify: Restart Frigate
