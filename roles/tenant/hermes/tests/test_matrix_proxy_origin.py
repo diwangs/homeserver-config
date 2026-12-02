@@ -32,10 +32,9 @@ async def test_proxy_preserves_presentation_and_api_tool_policy(
     monkeypatch.setattr("gateway.run.GatewayRunner._load_reasoning_config", lambda *_: {})
     monkeypatch.setattr("gateway.run.GatewayRunner._load_fallback_model", lambda: None)
     tool_policy = MagicMock(return_value=set())
-    monkeypatch.setattr("hermes_cli.tools_config._get_platform_tools", tool_policy)
+    monkeypatch.setattr("tools.toolsets._get_platform_tools", tool_policy)
     monkeypatch.setenv("GATEWAY_PROXY_KEY", "overlay-test-key")
     adapter = _make_adapter(api_key="overlay-test-key")
-    monkeypatch.setattr(adapter, "_ensure_session_db", lambda: None)
 
     async with TestServer(_create_app(adapter)) as server:
         monkeypatch.setenv("GATEWAY_PROXY_URL", str(server.make_url("")).rstrip("/"))

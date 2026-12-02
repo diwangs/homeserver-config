@@ -34,7 +34,7 @@
     # Pinned to a stable release tag (not `+canary.*`). To update, change the tag,
     # run `nix flake lock`, update `version` in overlay.nix to match, and rebase
     # patches/matrix-proxy-origin.patch.
-    hermes-agent.url = "github:NousResearch/hermes-agent/v0.23.0";
+    hermes-agent.url = "github:NousResearch/hermes-agent/v0.23.6";
   };
 
   outputs =

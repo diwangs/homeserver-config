@@ -8,7 +8,7 @@ final: _prev:
     # Upstream's flake never passes a version, so the install stamp, /api/status
     # and Hermes Desktop all report 0.0.0. Keep this in step with the tag that
     # flake.nix pins hermes-agent to.
-    version = "0.23.0";
+    version = "0.23.6";
     callPackage = path: args:
       original.callPackage path (
         args
