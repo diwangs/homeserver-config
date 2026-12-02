@@ -67,6 +67,7 @@ class NixosConfig(unittest.TestCase):
         vols = self.container["volumes"]
         self.assertIn("/mnt/radicale:/var/lib/radicale", vols)
         self.assertIn("/var/lib/dav/secrets/users:/etc/radicale/users:ro", vols)
+        self.assertIn("/var/cache/dav:/var/cache/radicale", vols)
 
     def test_no_credentials_in_the_container_definition(self):
         self.assertNotIn("environment", {k for k, v in self.container.items() if v})

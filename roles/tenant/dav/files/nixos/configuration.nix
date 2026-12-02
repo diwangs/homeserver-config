@@ -13,6 +13,9 @@ let
 
   # Host bind mount from the Proxmox side (mp0 in host_vars/dav.yml). Keep in step with it.
   dataDir = "/mnt/radicale"; # collections (ZFS)
+  # Radicale's regenerable caches (item, history, sync-token) on the guest rootfs
+  # (local-lvm SSD), so client polls don't write to the HDD pool. See [storage] below.
+  cacheDir = "/var/cache/dav";
 
   # Runtime-only credentials, written by Ansible (tasks/secrets.yml) as root:root from
   # the vault. A plain string on purpose: a Nix `path` literal would be copied into the
@@ -46,6 +49,24 @@ let
 
     [storage]
     filesystem_folder = /var/lib/radicale/collections
+    # Keep read-only client polls off the HDD pool so it can spin down. Two things wrote
+    # to the pool on every request, even a sync-collection REPORT that changed nothing:
+    # - the stock `multifilesystem` storage opens collections/.Radicale.lock with "w+"
+    #   (O_TRUNC), bumping its mtime/ctime, which forces a ZFS txg onto every raidz
+    #   member. `multifilesystem_nolock` locks in memory instead. That is safe while this
+    #   one Radicale process is the only writer of the collections (nothing may write
+    #   into them from outside while it is up).
+    # - sync tokens and the item/history caches, normally under each collection's
+    #   .Radicale.cache/. They are moved to cacheDir on the rootfs. Don't treat the
+    #   sync-token/ and history/ subfolders as disposable: a client whose token is
+    #   missing gets 403 (valid-sync-token), and DAVx5 (4.5.20) keeps resending the
+    #   stale token instead of falling back to a full resync. Only item/ is safe to
+    #   drop. If the cache is ever moved, carry sync-token/ and history/ along (README).
+    type = multifilesystem_nolock
+    filesystem_cache_folder = /var/cache/radicale
+    use_cache_subfolder_for_item = True
+    use_cache_subfolder_for_history = True
+    use_cache_subfolder_for_synctoken = True
 
     [logging]
     level = info
@@ -156,6 +177,8 @@ in
   systemd.tmpfiles.rules = [
     "d /var/lib/dav 0755 root root -"
     "d ${secretsDir} 0700 root root -"
+    # Owned by the image's radicale user (uid/gid 1000 inside this guest).
+    "d ${cacheDir} 0750 1000 1000 -"
   ];
 
   # ── Radicale ──────────────────────────────────────────────────────────────
@@ -171,6 +194,7 @@ in
     ];
     volumes = [
       "${dataDir}:/var/lib/radicale" # collections on ZFS (mp0)
+      "${cacheDir}:/var/cache/radicale" # caches on the rootfs, off the HDD pool
       "${radicaleConfig}:/etc/radicale/config:ro"
       "${usersFile}:/etc/radicale/users:ro"
     ];
