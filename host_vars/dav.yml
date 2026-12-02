@@ -34,11 +34,14 @@ proxmox_lxc:
   # Collections on the encrypted RAID-Z pool. No idmap: the Radicale image runs as uid
   # 1000 inside the container, which an unprivileged CT maps to host uid 101000, so the
   # directory is owned by that uid.
+  # 0755 so the nas tenant (which mounts the whole dataset and sees uid 101000 as
+  # "other") can browse the collections read-only over SMB. Radicale runs with umask 0
+  # and already creates 0755 dirs / 0644 files below it.
   host_dirs:
     - path: /mnt/frontpanel-pool/frontpanel-dataset/Radicale
       owner: "101000"
       group: "101000"
-      mode: "0750"
+      mode: "0755"
   config_lines:
     # Keep in step with dataDir in files/nixos/configuration.nix.
     # at_create: present at first boot, so no `pct reboot` is needed.
