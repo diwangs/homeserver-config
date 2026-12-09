@@ -42,7 +42,7 @@ dir has entries; the failure message has the cleanup command.
 
 immich-server runs as `user: "1000:1000"`; the LXC idmaps uid/gid 1000 ↔ host
 1000 (`idmap` in `host_vars/immich.yml`), so the whole upload tree on ZFS is
-owned by `diwangs` on the host — nextcloud's www-data pattern, identity-mapped.
+owned by `diwangs` on the host (roles/tenant/jellyfin reads its library the same way).
 Don't create files under `/mnt/immich` as container root (e.g. via `docker exec`):
 they'd surface as host uid 100000 and mix ownership.
 
@@ -64,7 +64,7 @@ HEVC) to 720p H.264. ML inference stays on CPU (OpenVINO out of scope).
 **No borg job** (hence no `fuse=1`). Immich dumps its DB nightly at 02:00 (keeps
 14) into `/data/backups/` = the ZFS pool; confirm under Admin → Settings →
 Backup after install. Originals rely on RAID-Z redundancy + ZFS encryption —
-**no off-pool copy**. If that changes, mirror nextcloud's borg mount pattern.
+**no off-pool copy**. If that changes, add a borg job (which needs `fuse=1` on the CT).
 
 ## First run
 
