@@ -75,14 +75,6 @@
     - prydwen_uci_changed_packages | intersect(['tor', 'tor-hs']) | length > 0
   listen: Apply prydwen UCI changes
 
-# setupjool.sh is idempotent: it deletes and recreates the namespace.
-- name: Re-run the Jool NAT64 namespace setup
-  community.openwrt.command:
-    cmd: /etc/jool/setupjool.sh
-  changed_when: true
-  when: not prydwen_bootstrap_mode | bool
-  listen: Reconfigure prydwen Jool
-
 - name: Restart direct CAKE queues for inter-VLAN traffic
   community.openwrt.service:
     name: lan-qos

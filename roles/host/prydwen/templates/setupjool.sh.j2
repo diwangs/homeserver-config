@@ -40,17 +40,52 @@ NS
 
 if ! ip netns list | awk '{ print $1 }' | grep -qx "$namespace"; then
     create_namespace
+    echo 'Jool configuration changed'
 fi
 
-# Static NAT64 mappings for inbound IPv4: a connection the router DNATs to
-# <translator>#<translated port> is translated to <ipv6>#<port>, so an IPv4-only client can
-# reach an IPv6-only host (the BunkerWeb edge) with no IPv4 on the dmz. The source becomes
-# 64:ff9b::<client IPv4>. The IPv4 port must lie inside pool4 (translated_ports). Applied on
-# every run, so a namespace that already exists picks up new entries; an entry that is
-# already there makes `bib add` fail, which is fine as long as it is listed as *static* (a
-# dynamic entry squatting on the port must fail the script, not pass). The ports sit at the top
-# of pool4 because dynamic NAT64 allocations start from its bottom.
+# Match both endpoints and the protocol. An existing dynamic entry or a
+# conflicting static binding must cause reconciliation to fail.
+static_binding() {
+    printf '[Static %s] %s - %s' "$(printf '%s' "$1" | tr 'a-z' 'A-Z')" "$2" "$3"
+}
+
+ensure_binding() {
+    protocol=$1
+    ipv4=$2
+    ipv6=$3
+    expected=$(static_binding "$protocol" "$ipv4" "$ipv6")
+    bindings=$(ip netns exec "$namespace" jool bib display "--$protocol" --numeric)
+    if printf '%s\n' "$bindings" | grep -Fxq "$expected"; then
+        return
+    fi
+
+    ip netns exec "$namespace" jool bib add "--$protocol" "$ipv6" "$ipv4" || true
+    bindings=$(ip netns exec "$namespace" jool bib display "--$protocol" --numeric)
+    if ! printf '%s\n' "$bindings" | grep -Fxq "$expected"; then
+        printf 'Missing Jool binding: %s\n' "$expected" >&2
+        return 1
+    fi
+    echo 'Jool configuration changed'
+}
+
 {% for m in prydwen_jool_inbound %}
-ip netns exec "$namespace" jool bib add '{{ m.ipv6 }}#{{ m.port }}' '{{ prydwen_jool.translator_address }}#{{ m.translated_port }}' --tcp 2>/dev/null \
-    || ip netns exec "$namespace" jool bib display --tcp --numeric | grep -Fq '[Static TCP] {{ prydwen_jool.translator_address }}#{{ m.translated_port }}'
+ensure_binding '{{ m.protocol }}' '{{ prydwen_jool.translator_address }}#{{ m.translated_port }}' '{{ m.ipv6 }}#{{ m.port }}'
 {% endfor %}
+{% set http_ipv4 = prydwen_jool.translator_address ~ '#' ~ prydwen_jool_http.translated_port %}
+{% set http_ipv6 = prydwen_jool_http.ipv6 ~ '#' ~ prydwen_jool_http.port %}
+{% if public_https_only | bool %}
+# Leave other static bindings and live dynamic NAT64 entries in place.
+http_binding=$(static_binding tcp '{{ http_ipv4 }}' '{{ http_ipv6 }}')
+tcp_bindings=$(ip netns exec "$namespace" jool bib display --tcp --numeric)
+if printf '%s\n' "$tcp_bindings" | grep -Fxq "$http_binding"; then
+    ip netns exec "$namespace" jool bib remove --tcp '{{ http_ipv6 }}' '{{ http_ipv4 }}'
+    tcp_bindings=$(ip netns exec "$namespace" jool bib display --tcp --numeric)
+    if printf '%s\n' "$tcp_bindings" | grep -Fxq "$http_binding"; then
+        printf 'Failed to remove Jool binding: %s\n' "$http_binding" >&2
+        exit 1
+    fi
+    echo 'Jool configuration changed'
+fi
+{% else %}
+ensure_binding tcp '{{ http_ipv4 }}' '{{ http_ipv6 }}'
+{% endif %}

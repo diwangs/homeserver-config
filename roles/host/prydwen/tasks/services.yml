@@ -31,22 +31,14 @@
   loop: "{{ prydwen_services | reject('equalto', 'network') | list }}"
   when: not prydwen_bootstrap_mode | bool
 
-- name: Inspect active network namespaces
-  community.openwrt.command:
-    cmd: ip netns list
-  register: prydwen_namespaces
-  check_mode: false
-  changed_when: false
-  when: not prydwen_bootstrap_mode | bool
-
-- name: Start the Jool NAT64 namespace
+- name: Reconcile the Jool namespace and inbound mappings
   community.openwrt.command:
     cmd: /etc/jool/setupjool.sh
+  register: prydwen_jool_setup
+  changed_when: "'Jool configuration changed' in prydwen_jool_setup.stdout"
   when:
     - not prydwen_bootstrap_mode | bool
     - not ansible_check_mode
-    - prydwen_jool.namespace not in prydwen_namespaces.stdout
-  changed_when: true
 
 # ddns runs one long-lived updater process per service, and a removed service keeps its
 # updater (and keeps rewriting its DNS record) until ddns is restarted. The UCI handler

@@ -15,7 +15,6 @@
     group: root
     mode: "0755"
     validate: /bin/sh -n %s
-  notify: Reconfigure prydwen Jool
 
 - name: Run Jool setup during boot
   community.openwrt.lineinfile:

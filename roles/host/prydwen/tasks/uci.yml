@@ -16,7 +16,9 @@
     find: "{{ item.find }}"
     autocommit: true
   loop: "{{ prydwen_uci_absent_sections }}"
-  when: not (prydwen_uci_only | length > 0)
+  when:
+    - prydwen_uci_only | length == 0
+    - item.enabled | default(true) | bool
   loop_control:
     label: "{{ item.config }} {{ item.type }} {{ item.find }}"
   register: prydwen_uci_absent_sections_result
@@ -64,5 +66,6 @@
   loop_control:
     label: "{{ item.config }}.{{ item.name }}"
   no_log: "{{ item.secret | default(false) }}"
+  when: item.enabled | default(true) | bool
   register: prydwen_uci_sections_result
   notify: Apply prydwen UCI changes

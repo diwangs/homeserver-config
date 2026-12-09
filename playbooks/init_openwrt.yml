@@ -47,6 +47,8 @@
         prydwen_stale_files: "{{ prydwen_config_host.prydwen_stale_files }}"
         prydwen_services: "{{ prydwen_config_host.prydwen_services }}"
         prydwen_jool: "{{ prydwen_config_host.prydwen_jool }}"
+        prydwen_jool_inbound: "{{ prydwen_config_host.prydwen_jool_inbound }}"
+        prydwen_jool_http: "{{ prydwen_config_host.prydwen_jool_http }}"
         prydwen_ssh_authorized_keys: "{{ prydwen_config_host.prydwen_ssh_authorized_keys }}"
       no_log: true
   roles:

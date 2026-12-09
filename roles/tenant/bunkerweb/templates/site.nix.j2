@@ -9,6 +9,7 @@
   acmeEmail = {{ acme_email | to_json }};
   bunkerwebVersion = {{ bunkerweb_version | string | to_json }};
   modsecurityEngine = {{ bunkerweb_modsecurity_engine | to_json }};
+  httpsOnly = {{ public_https_only | bool | to_json }};
   matrixHostName = {{ matrix_hostname | to_json }};
   hermesHostName = {{ hermes_hostname | to_json }};
   seafileHostName = {{ seafile_hostname | to_json }};

@@ -25,6 +25,7 @@ SITE = """{
   acmeEmail = "ops@example.org";
   bunkerwebVersion = "1.6.17";
   modsecurityEngine = "DetectionOnly";
+  httpsOnly = true;
   matrixHostName = "matrix.us.example.org";
   hermesHostName = "hermes.us.example.org";
   seafileHostName = "seafile.us.example.org";
@@ -49,10 +50,10 @@ HOSTS = (
 )
 
 
-def stage():
+def stage(site=SITE):
     tmp = tempfile.TemporaryDirectory()
     shutil.copytree(NIX_DIR, tmp.name, dirs_exist_ok=True)
-    (Path(tmp.name) / "site.nix").write_text(SITE)
+    (Path(tmp.name) / "site.nix").write_text(site)
     return tmp
 
 
@@ -91,9 +92,44 @@ class NixosConfig(unittest.TestCase):
             },
         )
 
-    def test_instance_publishes_http_and_https(self):
-        self.assertEqual(self.containers["bunkerweb"]["ports"], ["80:8080", "443:8443"])
+    def test_public_https_protocol_policy(self):
+        self.assertEqual(self.containers["bunkerweb"]["ports"], ["443:8443", "443:8443/udp"])
         self.assertEqual(self.containers["bunkerweb-scheduler"]["ports"], [])
+        self.assertEqual(self.env["SSL_PROTOCOLS"], "TLSv1.3")
+        self.assertEqual(self.env["SSL_ECDH_CURVE"], "X25519MLKEM768:secp384r1")
+        self.assertEqual(self.env["HTTP3"], "yes")
+        self.assertEqual(self.env["HTTP3_ALT_SVC_PORT"], "443")
+        self.assertEqual(self.env["LISTEN_HTTP"], "no")
+        policy = self.env["CUSTOM_CONF_HTTP_tcp-authority"]
+        self.assertIn("$http3:$ssl_server_name:$host:$http_host", policy)
+        self.assertIn("default 1;", policy)
+        self.assertIn("~^h3: 0;", policy)
+        fallback_authorities = {
+            line.strip() for line in policy.splitlines() if line.endswith("(:443)?$ 0;")
+        }
+        expected_fallback_authorities = set()
+        for host in HOSTS:
+            authority = host.replace(".", "[.]")
+            expected_fallback_authorities.add(f"~*^:{authority}:{authority}:{authority}(:443)?$ 0;")
+        self.assertEqual(fallback_authorities, expected_fallback_authorities)
+        self.assertIn(
+            "if ($reject_misdirected_tcp) { return 421; }",
+            self.env["CUSTOM_CONF_SERVER_HTTP_tcp-authority"],
+        )
+
+    def test_staging_retains_tcp_and_tls13(self):
+        with stage(SITE.replace("httpsOnly = true;", "httpsOnly = false;")) as stage_dir:
+            attr = f"path:{stage_dir}#nixosConfigurations.bunkerweb.config.virtualisation.oci-containers.containers"
+            result = self.run_nix("eval", "--json", attr)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            containers = json.loads(result.stdout)
+        self.assertIn("80:8080", containers["bunkerweb"]["ports"])
+        self.assertIn("443:8443/udp", containers["bunkerweb"]["ports"])
+        env = containers["bunkerweb-scheduler"]["environment"]
+        self.assertEqual(env["SSL_PROTOCOLS"], "TLSv1.3")
+        self.assertEqual(env["SSL_ECDH_CURVE"], "X25519MLKEM768:secp384r1")
+        self.assertEqual(env["LISTEN_HTTP"], "yes")
+        self.assertEqual(env["CUSTOM_CONF_HTTP_tcp-authority"], self.env["CUSTOM_CONF_HTTP_tcp-authority"])
 
     def test_real_client_address_without_proxy_protocol(self):
         e = self.env
@@ -129,7 +165,9 @@ class NixosConfig(unittest.TestCase):
         for name, c in self.containers.items():
             for v in c["volumes"]:
                 self.assertNotIn("docker.sock", v, name)
-        self.assertEqual(self.containers["bunkerweb-scheduler"]["volumes"], ["bw-storage:/data"])
+        storage, certbot_config = self.containers["bunkerweb-scheduler"]["volumes"]
+        self.assertEqual(storage, "bw-storage:/data")
+        self.assertTrue(certbot_config.endswith("-bunkerweb-certbot.ini:/etc/letsencrypt/cli.ini:ro"))
 
     def test_wildcard_dns01_certificate(self):
         e = self.env

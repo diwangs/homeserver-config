@@ -45,3 +45,5 @@ dav_hostname: "dav.us.{{ public_domain }}"
 # The BunkerWeb edge (roles/tenant/bunkerweb). ddns keeps its A/AAAA current; the *.us
 # service names (and frigate_webrtc_hostname) are CNAMEs to it.
 edge_hostname: "edge.us.{{ public_domain }}"
+# Set false on both the router and edge to expose the port 80 redirect for staging.
+public_https_only: true

@@ -28,14 +28,14 @@ Every public HTTP(S) service is behind the edge. Home Assistant used to be reach
 - **DNS**: `matrix.us`, `hermes.us`, `seafile.us`, `dav.us`, `hass.us` and `frigate-webrtc.us` are **CNAMEs** to
   `edge.us.example.org` (`edge_hostname`), whose records the router's ddns keeps current:
   AAAA from the edge's dmz lease (`ddns.edge`), A from the router's WAN address (`ddns.edge4`).
-  Both records must already exist in Cloudflare (ddns updates, it does not create).
-- **IPv6**: wan → the edge's GUA, tcp 80/443/8555 (`Allow-BunkerWeb`, `host_vars/prydwen.yml`).
-- **IPv4**: the dmz has no IPv4 (`dmz4` stays down), so IPv4 goes through the router's Jool
-  NAT64. The router DNATs wan4 tcp 80/443/8555 (`DNAT-BunkerWeb-*`) to Jool's translator
-  (`192.168.64.2`, ports 64080/64443/64555), and static Jool mappings (`prydwen_jool_inbound`,
-  applied by `setupjool.sh`) turn each into a connection to the edge's ULA
-  (`fd5a:715f:1edc:a706::2b`, ports 80/443/8555). The ULA is used, not the GUA, because a static
-  mapping cannot follow a changing prefix.
+  Create these records in Cloudflare before deploying. Add a DNS-only HTTPS record
+  `1 . alpn="h3"` at `edge.us` for first-visit QUIC discovery through the service CNAMEs.
+- **IPv6**: wan → the edge's GUA on UDP and TCP 443 (`Allow-BunkerWeb-QUIC` and
+  `Allow-BunkerWeb` in `host_vars/prydwen.yml`).
+- **IPv4**: wan4 UDP and TCP 443 forward to the corresponding protocol on
+  `192.168.64.2:64443`. Jool's static mappings send both to port 443 on the edge's
+  stable ULA (`fd5a:715f:1edc:a706::2b`). TCP 8555 follows the same path via translator
+  port 64555 for the Frigate media relay.
 - **Client addresses**: Docker's DNAT keeps the real source address. IPv6 clients appear as
   themselves; IPv4 clients appear as `64:ff9b::<their IPv4>` (distinct per client, so bans, rate
   limits and logs still work, but the address prints in that form). No PROXY protocol or real-IP
@@ -45,8 +45,8 @@ Every public HTTP(S) service is behind the edge. Home Assistant used to be reach
 |---|---|
 | vmid / hostname | 110 / `bunkerweb` (unprivileged, `nesting=1`) |
 | dmz address | `fd5a:715f:1edc:a706::2b` (pinned DHCPv6 lease `host_bunkerweb`); IPv6 only |
-| Ports | 80 (redirect to https), 443, and 8555/tcp (WebRTC relay) |
-| TLS | one wildcard, `*.us.example.org`, Let's Encrypt over Cloudflare **DNS-01** |
+| Ports | 443/udp (HTTP/3), 443/tcp (HTTP/2 and HTTP/1.1 on all five sites), and 8555/tcp (WebRTC relay) |
+| TLS | TLS 1.3 only, with one RSA 4096 `*.us.example.org` wildcard from Let's Encrypt over Cloudflare **DNS-01** |
 | Images | `bunkerity/bunkerweb` + `bunkerity/bunkerweb-scheduler`, pinned by `bunkerweb_version` |
 | Guest OS | NixOS; containers declared with `virtualisation.oci-containers` (the seafile pattern) |
 
@@ -62,7 +62,7 @@ Containers, on the dual-stack `bw-net` bridge (`10.110.0.0/24`, `fd00:b0b0:5e::/
 
 | Container / unit | Role |
 |---|---|
-| `bunkerweb` / `docker-bunkerweb` | nginx instance; publishes `80:8080` and `443:8443` (the image runs unprivileged) |
+| `bunkerweb` / `docker-bunkerweb` | nginx instance; publishes `443:8443/udp` and `443:8443` (the image runs unprivileged) |
 | `bunkerweb-scheduler` / `docker-bunkerweb-scheduler` | the single configuration source: renders the config, issues/renews the certificate, pushes both to the instance's API (`:5000`, `API_WHITELIST_IP` = bw-net only). State (SQLite + certs) in volume `bw-storage` |
 | `bunkerweb-ui` / `docker-bunkerweb-ui` | the web dashboard, see below. Shares the scheduler's SQLite database through the same `bw-storage` volume |
 
@@ -73,8 +73,7 @@ variable in `files/nixos/configuration.nix` (`schedulerEnvironment`, per-site se
 ## Web UI (dashboard)
 
 `http://[fd5a:715f:1edc:a706::2b]:7000/` — the edge's own ULA, **LAN only**: Docker publishes it
-on that address, the router forwards no 7000 from wan, and the Jool mappings carry only
-80/443/8555. Log in as `vault_bunkerweb_ui_admin_username` with `vault_bunkerweb_ui_admin_password`
+on that address, the router forwards no 7000 from wan, and the Jool mappings carry 443 and 8555. Log in as `vault_bunkerweb_ui_admin_username` with `vault_bunkerweb_ui_admin_password`
 (`ansible-vault view group_vars/all/vault.yml`). It is plain HTTP, so the password crosses the LAN
 unencrypted; put it behind TLS before using it from untrusted segments.
 
@@ -89,15 +88,17 @@ unencrypted; put it behind TLS before using it from untrusted segments.
 
 ## Exposure
 
-nixos-fw opens only 8555 (the WebRTC relay is a host nginx). BunkerWeb's 80/443 are Docker-published
-(DNAT bypasses nixos-fw), so what may reach them is decided by the router: `Allow-BunkerWeb` for
-IPv6 and the `DNAT-BunkerWeb-*` forwards (into Jool) for IPv4. Nothing else from wan reaches the dmz.
+nixos-fw opens only 8555 for the host nginx WebRTC relay. Docker publishes TCP and UDP 443.
+All five sites support HTTP/3, HTTP/2, and HTTP/1.1 over TLS 1.3. The TCP listener
+requires the TLS server name and HTTP authority to match a configured site for every
+request. Home Assistant and Hermes use HTTP/1.1 for WebSockets. WAN TCP 80 is closed.
 
 ## Settings that matter
 
 - **Wildcard via DNS-01**: `USE_LETS_ENCRYPT_WILDCARD=yes`, `LETS_ENCRYPT_DNS_PROVIDER=cloudflare`,
   so issuance and renewal need no inbound port. `LETS_ENCRYPT_DNS_CREDENTIAL_DECODE_BASE64=no`,
-  because a Cloudflare token can look like base64.
+  because a Cloudflare token can look like base64. The scheduler mounts a Certbot configuration
+  that selects RSA 4096 for certificate issuance and renewal.
 - **`USE_IPV6=yes`**: BunkerWeb listens on IPv4 only by default; IPv6 clients are handed to the
   container's IPv6 address and would otherwise be reset before TLS.
 - **Origins** are plain HTTP on the dmz ULAs; each origin's firewall admits port 80 from this
@@ -113,7 +114,10 @@ IPv6 and the `DNAT-BunkerWeb-*` forwards (into Jool) for IPv4. Nothing else from
   Watch `docker logs bunkerweb` for CRS hits from normal Matrix/Seafile/Hermes use, add
   exclusions if needed, then set it to `On`.
 - **Bad behavior** counts only `400 405 444`: 401/403/404/429 are routine API answers here.
-- `HTTP3=no`, `USE_DNSBL=no`, `SEND_ANONYMOUS_REPORT=no`, `DISABLE_DEFAULT_SERVER=yes`.
+- `SSL_ECDH_CURVE=X25519MLKEM768:secp384r1` allows hybrid post-quantum key exchange
+  and a P-384 fallback on both TCP and QUIC.
+- `HTTP3=yes`, `SSL_PROTOCOLS=TLSv1.3`, `USE_DNSBL=no`, `SEND_ANONYMOUS_REPORT=no`,
+  `DISABLE_DEFAULT_SERVER=yes`.
 
 ## Trade-offs accepted
 
@@ -146,24 +150,40 @@ exists. The same token also controls the router's DDNS records.
 ## First run / cutover
 
 1. In Cloudflare create `edge.us.example.org` A (the router's WAN IPv4) and AAAA (the edge's GUA),
-   DNS-only.
+   DNS-only. Add the HTTPS record described above.
 2. `ansible-playbook playbooks/configure.yml --limit prydwen` (no `timeout` wrapper: a killed run
    leaves half-applied state): installs the rules, the DNATs, the Jool static mappings (re-running
    `setupjool.sh`) and the edge ddns services. Check `/etc/init.d/ddns` lists `edge` and `edge4` and both records stay correct.
 3. `ansible-playbook playbooks/init_proxmox.yml --limit sentinel-lp` (new guest only), then
    `ansible-playbook playbooks/configure.yml --limit sentinel-lp,bunkerweb`. Wait for the wildcard
    certificate in `docker logs bunkerweb-scheduler`.
-4. Point `matrix.us`, `hermes.us`, `seafile.us` and `frigate-webrtc.us` at `edge.us` as CNAMEs
-   (delete their old A/AAAA first).
+4. Point `matrix.us`, `hermes.us`, `seafile.us`, `dav.us`, `hass.us` and `frigate-webrtc.us`
+   at `edge.us` as DNS-only CNAMEs (delete their old A/AAAA first).
 5. Origins and Frigate: `configure.yml --limit matrix,hermes,hermes-gateway,seafile,frigate`.
 
 Verify (from outside the house, ideally a phone off Wi-Fi):
 - `openssl s_client -connect matrix.us.example.org:443 -servername matrix.us.example.org` shows
   `*.us.example.org`, over both IPv4 and IPv6.
 - `docker logs bunkerweb` shows real client addresses on both families.
-- federationtester passes, a Seafile client syncs a large file, the Hermes dashboard and its
-  websocket work, and remote camera viewing in the HA app connects (TCP).
+- Verify Matrix federation with the federation tester. Check Home Assistant's frontend
+  and its `/api/websocket` upgrade over TLS 1.3. Test the Hermes dashboard and its WebSockets over TCP as well.
 - From outside, the origins' GUAs refuse 80/443, and so does Home Assistant's (`Allow-Hass` is gone).
+
+## Public HTTPS verification
+
+Check that the Cloudflare HTTPS record at `edge.us` resolves through each service
+CNAME. From outside the LAN, force HTTP/3, HTTP/2, and HTTP/1.1 over IPv4 and IPv6.
+The edge requires TLS 1.3 on all three HTTP versions. On TCP 443, use
+`openssl s_client` with the site hostname, `-tls1_3` and `-groups X25519MLKEM768`.
+Repeat with `-groups secp384r1`. Mismatched SNI and HTTP authority should return HTTP 421.
+
+Check Home Assistant and Hermes WebSockets over HTTP/1.1, Seafile sync, Radicale
+CalDAV/CardDAV, Matrix client and federation requests, and the Hermes bot's Matrix
+sync. The current BunkerWeb build uses HTTP/1.1 upgrades for WebSockets.
+
+To expose the port 80 redirect during staging, apply
+`ansible-playbook playbooks/configure.yml --limit bunkerweb,prydwen -e '{"public_https_only":false}'`.
+Run the same playbook without the override to close WAN TCP 80.
 
 ## Upgrading
 

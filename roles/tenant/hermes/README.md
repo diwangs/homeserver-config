@@ -22,6 +22,7 @@ Nous Portal OAuth client `agent:cmuqdu4i60002qe06c1a72bve` and the public
 callback `https://hermes.us.example.org/auth/callback`. Public clients reach
 CT108 only through the BunkerWeb edge (`roles/tenant/bunkerweb`), which
 terminates TLS (IPv6 directly, IPv4 through the router's Jool NAT64).
+The dashboard supports HTTP/3 and HTTPS over TCP. WebSocket upgrades use HTTP/1.1.
 
 ## Network and secrets
 

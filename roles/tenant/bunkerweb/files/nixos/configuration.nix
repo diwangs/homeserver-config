@@ -11,6 +11,7 @@ let
   # Secrets are NOT in here: everything a Nix expression touches ends up in /nix/store,
   # which is world-readable.
   site = import ./site.nix;
+  hostPattern = lib.replaceStrings [ "." ] [ "[.]" ];
 
   # Runtime-only credential (the Cloudflare DNS-01 token), written by Ansible
   # (tasks/secrets.yml) as root:root 0400 from the vault and passed to
@@ -19,6 +20,11 @@ let
   # the store.
   secretsDir = "/var/lib/bunkerweb/secrets";
   schedulerEnvFile = "${secretsDir}/scheduler.env";
+  # BunkerWeb's Certbot jobs read this default for issuance and renewal.
+  certbotConfig = pkgs.writeText "bunkerweb-certbot.ini" ''
+    key-type = rsa
+    rsa-key-size = 4096
+  '';
   # Admin login for the web UI (ADMIN_USERNAME / ADMIN_PASSWORD), same handling.
   uiEnvFile = "${secretsDir}/ui.env";
   # The UI is published on this guest's own dmz ULA only (never the public 80/443, and no
@@ -277,8 +283,11 @@ let
     LETS_ENCRYPT_DNS_CREDENTIAL_DECODE_BASE64 = "no";
     USE_LETS_ENCRYPT_WILDCARD = "yes";
 
-    # TCP only: no UDP port is published.
-    HTTP3 = "no";
+    SSL_PROTOCOLS = "TLSv1.3";
+    SSL_ECDH_CURVE = "X25519MLKEM768:secp384r1";
+    HTTP3 = "yes";
+    HTTP3_ALT_SVC_PORT = "443";
+    LISTEN_HTTP = if site.httpsOnly then "no" else "yes";
 
     # BunkerWeb listens on IPv4 only by default; IPv6 clients (published via ip6tables
     # DNAT) are handed to the container's IPv6 address, where nginx would otherwise
@@ -289,6 +298,24 @@ let
     # Spamhaus refuses queries relayed through public resolvers, and this guest's
     # lookups go out through the router's DoH forwarders.
     USE_DNSBL = "no";
+
+    # Keep the TCP fallback bound to the same configured site in TLS and HTTP.
+    CUSTOM_CONF_HTTP_tcp-authority = ''
+      map "$http3:$ssl_server_name:$host:$http_host" $reject_misdirected_tcp {
+        default 1;
+        ~^h3: 0;
+        ${lib.concatMapStringsSep "\n        " (
+          host:
+          let
+            pattern = hostPattern host;
+          in
+          "~*^:${pattern}:${pattern}:${pattern}(:443)?$ 0;"
+        ) (lib.attrNames sites)}
+      }
+    '';
+    CUSTOM_CONF_SERVER_HTTP_tcp-authority = ''
+      if ($reject_misdirected_tcp) { return 421; }
+    '';
   }
   // lib.concatMapAttrs perSite sites;
 
@@ -405,9 +432,9 @@ in
     bunkerweb = containerDefaults // {
       image = "bunkerity/bunkerweb:${site.bunkerwebVersion}";
       ports = [
-        "80:8080"
         "443:8443"
-      ];
+        "443:8443/udp"
+      ] ++ lib.optional (!site.httpsOnly) "80:8080";
       environment.API_WHITELIST_IP = apiWhitelist;
     };
 
@@ -416,7 +443,10 @@ in
     bunkerweb-scheduler = containerDefaults // {
       image = "bunkerity/bunkerweb-scheduler:${site.bunkerwebVersion}";
       dependsOn = [ "bunkerweb" ];
-      volumes = [ "bw-storage:/data" ];
+      volumes = [
+        "bw-storage:/data"
+        "${certbotConfig}:/etc/letsencrypt/cli.ini:ro"
+      ];
       environment = schedulerEnvironment;
       environmentFiles = [ schedulerEnvFile ];
     };

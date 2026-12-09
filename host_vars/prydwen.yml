@@ -86,9 +86,13 @@ prydwen_jool:
 # because a static mapping cannot follow a changing prefix. translated_port must be inside
 # translated_ports above.
 prydwen_jool_inbound:
-  - { name: http, wan_port: 80, translated_port: 64080, ipv6: "fd5a:715f:1edc:a706::2b", port: 80 }
-  - { name: https, wan_port: 443, translated_port: 64443, ipv6: "fd5a:715f:1edc:a706::2b", port: 443 }
-  - { name: webrtc, wan_port: 8555, translated_port: 64555, ipv6: "fd5a:715f:1edc:a706::2b", port: 8555 }
+  - { protocol: tcp, translated_port: 64443, ipv6: "fd5a:715f:1edc:a706::2b", port: 443 }
+  - { protocol: udp, translated_port: 64443, ipv6: "fd5a:715f:1edc:a706::2b", port: 443 }
+  - { protocol: tcp, translated_port: 64555, ipv6: "fd5a:715f:1edc:a706::2b", port: 8555 }
+prydwen_jool_http:
+  translated_port: 64080
+  ipv6: "fd5a:715f:1edc:a706::2b"
+  port: 80
 
 # Named defaults and disabled leftovers that conflict with this topology.
 prydwen_uci_absent_options:
@@ -101,6 +105,10 @@ prydwen_uci_absent_options:
   - tor-hs.nextcloud
 
 prydwen_uci_absent_sections:
+  - config: firewall
+    type: redirect
+    find: { name: DNAT-BunkerWeb-http }
+    enabled: "{{ public_https_only | bool }}"
   # End hosts own DSCP classification; prydwen only queues existing markings.
   - { config: firewall, type: rule, find: { name: Prioritize-USBIP-to-server } }
   - { config: firewall, type: rule, find: { name: Prioritize-USBIP-from-server } }
@@ -936,7 +944,7 @@ prydwen_uci_sections:
   # WAN -> DMZ is closed by default (no wan->dmz forwarding); each public host is
   # opened here by its stable interface identifier. "::xx/-56" matches that suffix under
   # whatever /56 the ISP currently delegates (the 6 is the dmz's ip6hint).
-  # The BunkerWeb edge, directly reachable: 80/443 for the *.us sites. IPv4 arrives through
+  # The BunkerWeb edge, directly reachable on 443 for the *.us sites. IPv4 arrives through
   # the Jool-bound DNATs below, which also carry Frigate's IPv4 WebRTC media (8555, TCP relay
   # on the edge); IPv6 WebRTC goes straight to Frigate (rule_frigate_webrtc).
   - config: firewall
@@ -947,7 +955,19 @@ prydwen_uci_sections:
       proto: [tcp]
       src: wan
       dest: dmz
-      dest_port: "80 443"
+      dest_port: "{{ '443' if public_https_only | bool else '80 443' }}"
+      target: ACCEPT
+      family: ipv6
+      dest_ip: ["0:0:0:6::2b/-56"]
+  - config: firewall
+    type: rule
+    name: rule_bunkerweb_quic
+    find: { name: Allow-BunkerWeb-QUIC }
+    value:
+      proto: [udp]
+      src: wan
+      dest: dmz
+      dest_port: "443"
       target: ACCEPT
       family: ipv6
       dest_ip: ["0:0:0:6::2b/-56"]
@@ -978,7 +998,19 @@ prydwen_uci_sections:
       proto: [tcp]
       src: nat64
       dest: dmz
-      dest_port: "80 443 8555"
+      dest_port: "{{ '443 8555' if public_https_only | bool else '80 443 8555' }}"
+      dest_ip: ["fd5a:715f:1edc:a706::2b"]
+      target: ACCEPT
+      family: ipv6
+  - config: firewall
+    type: rule
+    name: rule_bunkerweb_quic_nat64
+    find: { name: Allow-NAT64-BunkerWeb-QUIC }
+    value:
+      proto: [udp]
+      src: nat64
+      dest: dmz
+      dest_port: "443"
       dest_ip: ["fd5a:715f:1edc:a706::2b"]
       target: ACCEPT
       family: ipv6
@@ -989,6 +1021,7 @@ prydwen_uci_sections:
     type: redirect
     name: redirect_bunkerweb_http
     find: { name: DNAT-BunkerWeb-http }
+    enabled: "{{ not (public_https_only | bool) }}"
     value:
       proto: [tcp]
       src: wan
@@ -1004,6 +1037,19 @@ prydwen_uci_sections:
     find: { name: DNAT-BunkerWeb-https }
     value:
       proto: [tcp]
+      src: wan
+      src_dport: "443"
+      dest: nat64
+      dest_ip: 192.168.64.2
+      dest_port: "64443"
+      target: DNAT
+      family: ipv4
+  - config: firewall
+    type: redirect
+    name: redirect_bunkerweb_quic
+    find: { name: DNAT-BunkerWeb-quic }
+    value:
+      proto: [udp]
       src: wan
       src_dport: "443"
       dest: nat64
