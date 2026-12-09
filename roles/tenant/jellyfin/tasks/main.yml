@@ -1,0 +1,20 @@
+---
+# Reconcile the running Jellyfin guest (CT103). Runs in-guest via `pct exec` through the
+# Proxmox host (group_vars/tenant_lxc.yml), from playbooks/configure.yml.
+#
+# Same shape as roles/tenant/hass: one flake tree and one `nixos-rebuild`; the same tree
+# built the image (tasks/build_template.yml). The Docker engine and the jellyfin container
+# (virtualisation.oci-containers) live in files/nixos/configuration.nix.
+#
+# Jellyfin's users and settings live in /var/lib/jellyfin/config, created by its setup
+# wizard, so this role holds no secrets.
+#
+# No Portainer: one container, managed by systemd.
+- name: Validate Jellyfin inputs
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Deploy the Jellyfin NixOS configuration
+  ansible.builtin.import_tasks: nixos.yml
+
+- name: Start Jellyfin
+  ansible.builtin.import_tasks: stack.yml

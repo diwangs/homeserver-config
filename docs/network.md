@@ -52,4 +52,6 @@ For now, DHCP is the database.
 - Frigate's WebRTC media (TCP 8555) takes the same path; the edge relays it to go2rtc at L4.
 - Home Assistant (CT113, backend) is behind the edge too: the edge reaches its backend ULA
   over the router's dmz -> backend forwarding. Nothing is reached directly anymore.
-  Nextcloud (CT103) is shut down and no longer exposed; it is not managed by Ansible.
+  Nextcloud is gone; its CT103 (and backend hostid 23) now hold Jellyfin, which is internal
+  only: the home LANs reach it over internal -> backend forwarding, never through the edge. The guest
+  VLAN gets its 8096/tcp only (`Allow-Jellyfin-Guest`); guests have no other path into backend.

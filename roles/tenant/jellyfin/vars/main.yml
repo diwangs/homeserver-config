@@ -1,0 +1,23 @@
+---
+# Keep in step with stateDir / configDir / cacheDir / mediaDir in
+# files/nixos/configuration.nix (tests/ checks them).
+jellyfin_state_dir: /var/lib/jellyfin
+jellyfin_config_dir: /var/lib/jellyfin/config
+jellyfin_cache_dir: /var/lib/jellyfin/cache
+# Jellyfin's own network settings (tasks/stack.yml forces EnableIPv6 on).
+jellyfin_network_xml: /var/lib/jellyfin/config/config/network.xml
+# The mp0 bind mount of frontpanel-dataset/Jellyfin (host_vars/jellyfin.yml).
+jellyfin_media_dir: /mnt/jellyfin
+
+jellyfin_image: "docker.io/jellyfin/jellyfin:{{ jellyfin_version }}@{{ jellyfin_image_digest }}"
+
+# Internal only: the whole home ULA range reaches 8096 (and jellyfin_extra_udp_ports)
+# directly; there is no edge and no public hostname. Same range as hass_lan_prefix.
+jellyfin_lan_prefix: fd5a:715f:1edc:a700::/56
+# IPv4 home LANs (backend is dual-stack; TVs and streaming sticks often speak IPv4 only).
+# The router decides which zones get that far.
+jellyfin_lan_prefix4: 192.168.0.0/16
+
+# Container-side gid of /dev/dri/renderD128: NixOS's `render` group (ids.gids.render),
+# pinned in configuration.nix and passed to dev0 in host_vars/jellyfin.yml. Keep in step.
+jellyfin_render_gid: 303

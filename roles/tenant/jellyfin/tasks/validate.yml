@@ -1,0 +1,24 @@
+---
+# Fail fast, before anything is changed in the guest or the image is built.
+- name: Require a pinned Jellyfin image
+  ansible.builtin.assert:
+    that:
+      - jellyfin_version | string is match('^[0-9]+\.[0-9]+(\.[0-9]+)?$')
+      - jellyfin_image_digest is match('^sha256:[0-9a-f]{64}$')
+    fail_msg: >-
+      jellyfin_version must be a release tag (e.g. 12.4) and jellyfin_image_digest its
+      sha256 manifest digest (roles/tenant/jellyfin/defaults/main.yml).
+    quiet: true
+
+- name: Require the render gid passed to dev0
+  ansible.builtin.assert:
+    that:
+      - jellyfin_render_gid | int > 0
+      - >-
+        hostvars['jellyfin'].proxmox_lxc.config_lines
+        | selectattr('key', 'equalto', 'dev0') | map(attribute='value') | first
+        is search(',gid=' ~ jellyfin_render_gid ~ '$')
+    fail_msg: >-
+      dev0 in host_vars/jellyfin.yml must use gid={{ jellyfin_render_gid }}
+      (jellyfin_render_gid, the in-guest render group).
+    quiet: true

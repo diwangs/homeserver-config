@@ -36,7 +36,7 @@ hass_hostname: "hass.us.{{ public_domain }}"
 # Home Assistant's old direct name (own TLS, not behind the edge); kept only so the router
 # removes its leftover ddns record, like nextcloud_hostname.
 hass_legacy_hostname: "hass-us.{{ public_domain }}"
-nextcloud_hostname: "nextcloud.{{ public_domain }}"  # Nextcloud is shut down; kept only so the router removes its leftover ddns record
+nextcloud_hostname: "nextcloud.{{ public_domain }}"  # Nextcloud is gone (CT103 is now Jellyfin); kept only so the router removes its leftover ddns record
 frigate_webrtc_hostname: "frigate-webrtc.us.{{ public_domain }}"
 matrix_hostname: "matrix.us.{{ public_domain }}"
 hermes_hostname: "hermes.us.{{ public_domain }}"

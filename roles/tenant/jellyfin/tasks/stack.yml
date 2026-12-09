@@ -1,0 +1,43 @@
+---
+# Jellyfin listens on IPv4 only unless EnableIPv6 is set, and most of the home LANs are
+# IPv6-only. network.xml is Jellyfin's own file: it is only written once network settings
+# are saved in the dashboard, and keys missing from it take their defaults. So seed a
+# minimal one on a fresh /config, and on an existing one only force EnableIPv6 on, leaving
+# every other setting to the dashboard.
+- name: Seed Jellyfin's network settings with IPv6 enabled
+  ansible.builtin.copy:
+    dest: "{{ jellyfin_network_xml }}"
+    content: |
+      <?xml version="1.0" encoding="utf-8"?>
+      <NetworkConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+        <EnableIPv4>true</EnableIPv4>
+        <EnableIPv6>true</EnableIPv6>
+      </NetworkConfiguration>
+    force: false
+    owner: "1000"
+    group: "1000"
+    mode: "0644"
+  register: jellyfin_network_seeded
+
+- name: Keep IPv6 enabled in Jellyfin's network settings
+  ansible.builtin.replace:
+    path: "{{ jellyfin_network_xml }}"
+    regexp: "<EnableIPv6>false</EnableIPv6>"
+    replace: "<EnableIPv6>true</EnableIPv6>"
+  register: jellyfin_network_ipv6
+
+# No gate (unlike hass): there is no migrated state to wait for. A fresh /config starts
+# Jellyfin's setup wizard, which creates the admin account; finish it right after the
+# first deploy (README, "First run"). The guest is reachable from the home LANs only.
+# nixos-rebuild restarts the unit itself when its definition (e.g. the image pin) changed.
+- name: Start Jellyfin
+  ansible.builtin.systemd_service:
+    name: docker-jellyfin.service
+    state: started
+
+# Jellyfin reads network.xml at startup only.
+- name: Restart Jellyfin to apply its network settings
+  ansible.builtin.systemd_service:
+    name: docker-jellyfin.service
+    state: restarted
+  when: jellyfin_network_seeded is changed or jellyfin_network_ipv6 is changed

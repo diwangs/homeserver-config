@@ -1,0 +1,15 @@
+---
+# Pinned Jellyfin server release (the official docker.io/jellyfin/jellyfin image), tag and
+# manifest-list digest together: never `latest` or the dated `unstable` builds. A newer
+# server migrates /config (its database) on first start; an older one may not read it.
+# Upgrade procedure: read the release notes, copy /var/lib/jellyfin/config aside (README,
+# "Restoring"), bump both values, rerun playbooks/configure.yml --limit jellyfin.
+# Digest: `skopeo inspect --raw docker://docker.io/jellyfin/jellyfin:<tag> | sha256sum`, or
+# the tag's "digest" on Docker Hub (hub.docker.com/v2/repositories/jellyfin/jellyfin/tags).
+jellyfin_version: "12.4"
+jellyfin_image_digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+
+# UDP ports beyond the web UI's 8096/tcp that Jellyfin listens on for the home ULA range.
+#  - 7359/udp: client autodiscovery (apps find the server on the local network)
+# DLNA (1900/udp) is a plugin in current Jellyfin and is not installed.
+jellyfin_extra_udp_ports: [7359]

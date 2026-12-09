@@ -1,6 +1,6 @@
 ---
-# NixOS guests (matrix, hermes, hermes-gateway, seafile, bunkerweb, dav, iot, hass), unlike every other tenant. Two
-# consequences:
+# NixOS guests (matrix, hermes, hermes-gateway, seafile, bunkerweb, dav, iot, jellyfin,
+# hass), unlike every other tenant. Two consequences:
 #
 # 1. Ansible's `auto` interpreter discovery probes fixed paths (/usr/bin/python3
 #    and friends), none of which exist here. python3 is in systemPackages, so it

@@ -52,6 +52,7 @@ roles/
     seafile, dav (Radicale), bunkerweb (the public HTTP(S) edge; see roles/tenant/bunkerweb/README.md),
     hass (Home Assistant Container; see roles/tenant/hass/README.md),
     iot (Zigbee multiprotocol radio, Thread border router, Mosquitto, Zigbee2MQTT)
+    jellyfin (media server, internal only; see roles/tenant/jellyfin/README.md)
   maintenance/
     debian_dist_upgrade used by playbooks/upgrade_lxc_dist.yml
 docs/network.md          network design notes

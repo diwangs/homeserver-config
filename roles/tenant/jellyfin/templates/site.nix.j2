@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+# Allowed client ranges, the render gid and the pinned image for configuration.nix. JSON
+# literals are valid Nix values, hence to_json.
+# NO secrets belong here: this file is copied into /nix/store (world-readable) and
+# baked into the image. Jellyfin's own users stay in /config.
+{
+  # Direct LAN access (internal only, no edge) from the home ULA range and IPv4 LANs.
+  lanPrefix = {{ jellyfin_lan_prefix | to_json }};
+  lanPrefix4 = {{ jellyfin_lan_prefix4 | to_json }};
+  image = {{ jellyfin_image | to_json }};
+  extraUdpPorts = {{ jellyfin_extra_udp_ports | to_json }};
+  # Container-side gid of /dev/dri/renderD128 (dev0 in host_vars/jellyfin.yml).
+  renderGid = {{ jellyfin_render_gid | int | to_json }};
+}

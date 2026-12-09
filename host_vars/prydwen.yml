@@ -156,7 +156,7 @@ prydwen_uci_absent_sections:
     type: service
     find:
       lookup_host: "{{ dav_hostname }}"
-  # Nextcloud is shut down (CT103 stays in Proxmox, stopped and not autostarted): its direct
+  # Nextcloud is gone (CT103 was destroyed and the vmid reused for Jellyfin): its direct
   # public exposure (own TLS, not behind the edge) and its ddns record are removed.
   - config: ddns
     type: service
@@ -166,6 +166,10 @@ prydwen_uci_absent_sections:
     type: rule
     find:
       name: Allow-Nextcloud
+  # Nextcloud's DHCPv6 reservation; hostid 23 now belongs to host_jellyfin.
+  - config: dhcp
+    type: host
+    find: { name: nextcloud }
   # The old direct opening for Frigate's WebRTC and its ddns record. IPv6 WebRTC is opened
   # again as rule_frigate_webrtc (Allow-Frigate-WebRTC-IPv6); IPv4 goes through the edge.
   - config: ddns
@@ -650,11 +654,15 @@ prydwen_uci_sections:
     name: host_frigate_dmz
     find: { name: frigate-dmz }
     value: { hostid: "22", leasetime: 10m, duid: ["00020000ab111f881429a3da7a45%54efee6a"] }
+  # Jellyfin (CT103, backend), in Nextcloud's old hostid. Assigned, not discovered: the NixOS
+  # guest pins this exact DUID/IAID in its image (roles/tenant/jellyfin/files/nixos/
+  # configuration.nix), and hwaddr is pinned in host_vars/jellyfin.yml. The MAC lives on
+  # host_jellyfin_v4 only, as for hass.
   - config: dhcp
     type: host
-    name: host_nextcloud
-    find: { name: nextcloud }
-    value: { leasetime: 10m, hostid: "23", duid: ["00020000ab110d469aa3877e37f4%7d9e78ea"] }
+    name: host_jellyfin
+    find: { name: jellyfin, hostid: "23" }
+    value: { hostid: "23", leasetime: 10m, duid: ["00020000ab116a656c6c79660067%6a656c6c"] }
   # Home Assistant (CT113). Assigned, not discovered: the image pins this DUID/IAID
   # (roles/tenant/hass/files/nixos/configuration.nix). Same hostid as the HAOS VM had, so
   # the iot and Frigate guests keep trusting the same address. Matched on name + hostid
@@ -803,6 +811,12 @@ prydwen_uci_sections:
     value: { mac: ["BC:24:11:4A:55:71"], leasetime: 5m }
   - config: dhcp
     type: host
+    name: host_jellyfin_v4
+    find: { name: jellyfin, ip: 192.168.3.23 }
+    # CT103's pinned hwaddr (host_vars/jellyfin.yml).
+    value: { mac: ["BC:24:11:6A:F1:23"], leasetime: 5m }
+  - config: dhcp
+    type: host
     name: host_seedbox_v4
     find: { name: seedbox, ip: 192.168.3.25 }
     value: { mac: ["BC:24:11:F3:04:4C"], leasetime: 5m }
@@ -904,6 +918,21 @@ prydwen_uci_sections:
     name: rule_vertibird
     find: { name: Allow-Vertibird }
     value: { proto: [tcp], src: nat64, dest: infra, dest_port: "80 443 8088 8006", target: ACCEPT }
+  # Jellyfin (CT103, backend) for the guest VLAN: its web UI/API only, to its ULA and IPv4
+  # lease. Guests have no other way into backend (no guest -> backend forwarding); Jellyfin's
+  # own nixos-fw already admits the guest ranges (fd5a:715f:1edc:a705::/64, 192.168.5.0/24).
+  # Autodiscovery (7359/udp broadcast) does not cross VLANs: guests enter the address by hand.
+  - config: firewall
+    type: rule
+    name: rule_jellyfin_guest
+    find: { name: Allow-Jellyfin-Guest }
+    value:
+      proto: [tcp]
+      src: guest
+      dest: backend
+      dest_ip: ["fd5a:715f:1edc:a703::23", "192.168.3.23"]
+      dest_port: "8096"
+      target: ACCEPT
   # WAN -> DMZ is closed by default (no wan->dmz forwarding); each public host is
   # opened here by its stable interface identifier. "::xx/-56" matches that suffix under
   # whatever /56 the ISP currently delegates (the 6 is the dmz's ip6hint).

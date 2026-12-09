@@ -1,0 +1,64 @@
+---
+# LXC definition, consumed on the Proxmox host by roles/host/proxmox_lxc. Reuses vmid 103,
+# Nextcloud's, which was destroyed first (roles/tenant/jellyfin/README.md, "History").
+proxmox_lxc:
+  vmid: 103
+  hostname: jellyfin
+  # Not a pveam Debian image: a NixOS tarball built from roles/tenant/jellyfin/files/nixos
+  # by roles/tenant/jellyfin/tasks/build_template.yml, which runs right before the create task.
+  template: nixos
+  template_role: jellyfin
+  # ostype=nixos stops Proxmox applying its Debian-style guest fixups.
+  ostype: nixos
+  nixos_path_shim: true
+  # Nix store + the Jellyfin image (~1.5 GB) + /config (database, metadata, artwork) and
+  # /cache (transcode segments). On the SSD (local-lvm): Jellyfin writes there on every
+  # playback and scan, which would keep the RAID-Z disks from spinning down. The library
+  # itself is on ZFS (mp0). Grow with `pct resize 103 rootfs +NG`.
+  disk: local-lvm:32
+  cores: 2
+  # Jellyfin idles around 300-500 MB; transcodes and library scans spike, and
+  # nixos-rebuild evaluation needs headroom.
+  memory: 3072
+  swap: 1024
+  netif:
+    # backend (VLAN 3). Internal only: clients on the home LANs reach it through the router's
+    # internal -> backend forwarding; there is no dmz NIC, no edge and no public hostname.
+    # Dual-stack (backend keeps IPv4; many TV clients have nothing else).
+    # ip=manual/ip6=manual: addressing is owned by systemd-networkd, declared in
+    # files/nixos/configuration.nix (which also pins the DHCPv6 DUID/IAID the router's
+    # reservation matches). hwaddr is pinned so the IPv4 lease (matched on mac) stays
+    # valid if the container is ever recreated.
+    net3: "name=eth3,bridge=vmbr1,tag=3,firewall=1,ip=manual,ip6=manual,hwaddr=BC:24:11:6A:F1:23"
+  unprivileged: true # iGPU passthrough uses dev0 (as immich does), so no need for privileged
+  features:
+    - nesting=1 # Required to run docker, and by the Nix daemon's build sandbox
+  # The library on the encrypted RAID-Z pool, filled over SMB through nas's
+  # [frontpanel-dataset] share, whose files land owned by diwangs (uid 1000).
+  # 2775 like Music/Docs/Gallery: browsable from the nas tenant (and its SMB share) by
+  # anyone, writable by diwangs; setgid keeps new files in group diwangs, which the
+  # container reads as.
+  host_dirs:
+    - path: /mnt/frontpanel-pool/frontpanel-dataset/Jellyfin
+      owner: diwangs
+      group: diwangs
+      mode: "2775"
+  # The jellyfin container runs as uid/gid 1000, mapped onto diwangs, so it reads the
+  # library without loosening its modes (and /config on the rootfs is owned the same).
+  idmap:
+    id: 1000
+    host_id: 1000
+  config_lines:
+    # iGPU render node for QSV/VA-API transcoding, shared with frigate and immich.
+    # Proxmox's native dev passthrough creates the node with this container-side gid
+    # (NixOS's render group, jellyfin_render_gid in roles/tenant/jellyfin/vars/main.yml)
+    # and installs the device-cgroup allowance.
+    - key: dev0
+      value: /dev/dri/renderD128,gid=303
+      at_create: true
+    # The library; read-only /media inside the container. Keep in step with mediaDir in
+    # files/nixos/configuration.nix. at_create: present at first boot, so no `pct reboot`.
+    - key: mp0
+      value: /mnt/frontpanel-pool/frontpanel-dataset/Jellyfin,mp=/mnt/jellyfin
+      at_create: true
+  # No networkd_interfaces: eth3 addressing ships inside the NixOS image.
