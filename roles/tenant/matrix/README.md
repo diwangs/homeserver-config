@@ -119,8 +119,9 @@ more. nginx listens on plain HTTP `[::]:80` and proxies `/_matrix/` to tuwunel o
 (`networking.firewall.extraCommands`) admits port 80 only from the edge's ULA
 (`site.edgeAddress`); nothing else on the guest is reachable.
 
-hermes-gateway's Matrix client uses the public name like any other client, through
-the edge, so it also gets the real certificate.
+The Hermes gateway resolves the Matrix hostname to the edge's private ULA and
+validates the wildcard certificate. Its client and media requests use HTTPS over TCP,
+which the edge serves to every client alongside HTTP/3.
 
 ## First-run checklist
 

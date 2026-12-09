@@ -31,9 +31,9 @@ in
   };
 
   networking = {
-    # No hosts pin for the homeserver: matrix (CT106) no longer serves TLS, so the Matrix
-    # client follows public DNS to the edge like every other client and gets the real
-    # *.us certificate.
+    # The private edge address picks this guest's stable ULA as the client source.
+    # Keep the public name so the client verifies the wildcard certificate.
+    hosts.${edgeAddress} = [ homeserverName ];
     # Port 80 (the plain-HTTP origin) is open to the edge only; nixos-fw is rebuilt on
     # every firewall (re)start, so -A stays idempotent.
     firewall.extraCommands = ''

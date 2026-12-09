@@ -33,9 +33,8 @@ BunkerWeb edge, which holds the `*.us` wildcard (DNS-01) and proxies to CT108's 
 plain HTTP on its ULA; CT108 has no certificate of its own. The router forwards nothing
 from wan to CT108.
 
-CT108's Matrix client reaches the homeserver by its public name, through the edge like
-any other client, so it gets the real certificate. Its traffic is a few long-polls a
-minute, well under the edge's rate limits.
+CT108 resolves the public Matrix hostname to the edge's private ULA. It validates the
+wildcard certificate over TLS 1.3 and uses the TCP fallback for Matrix client and media requests.
 
 The router's existing VLAN 6 to VLAN 3 forwarding is unchanged. CT107's NixOS
 firewall accepts API :8642 only from CT108 and dashboard :9119 only from CT108
