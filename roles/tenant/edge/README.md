@@ -51,7 +51,7 @@ GUA directly (`roles/tenant/frigate/README.md`).
 |---|---|
 | vmid / hostname | 110 / `edge` (unprivileged, `nesting=1` for the Nix sandbox) |
 | dmz address | `fd5a:715f:1edc:a706::2b` (pinned DHCPv6 lease `host_edge`); IPv6 only |
-| Ports | 443/udp (HTTP/3), 443/tcp (HTTP/2, HTTP/1.1), 8555/tcp (WebRTC relay); 80/tcp only while staging |
+| Ports | 443/udp (HTTP/3), 443/tcp (HTTP/2, and HTTP/1.1 except for dav and seafile), 8555/tcp (WebRTC relay); 80/tcp only while staging |
 | TLS | TLS 1.3 only, `X25519MLKEM768` with a `P-384` fallback; one RSA 4096 `*.us.example.org` wildcard from Let's Encrypt over Cloudflare **DNS-01** |
 | Guest OS | NixOS; everything in `files/nixos/` |
 
@@ -82,6 +82,12 @@ staging toggle and the CRS mode. It contains no secrets.
 - **TCP 443** has one filter chain per site, chosen by SNI. Each chain serves only its own site,
   and any other authority on that connection gets **421**. There is no default chain, so an
   unknown or missing SNI gets no certificate.
+- **HTTP/2-only sites** (`http1 = false`: dav, seafile): their TCP chain also requires `h2` in
+  the ClientHello's ALPN, advertises only `h2`, and runs an HTTP/2-only codec. An HTTP/1.1-only
+  or no-ALPN client gets no chain and the connection closes before the handshake, so it never
+  reaches the access log; count it with `listener.[::]_443.no_filter_chain_match` on the admin
+  endpoint. Check with `curl --http1.1` (refused) and `curl --http2` (served). Revert a site by
+  dropping its `http1 = false`.
 - **UDP 443 (HTTP/3)** has one chain with every site, so browsers can coalesce the `*.us` names.
   Unknown authorities get 421.
 - **Per site** (`sites` in `envoy.nix`):
@@ -92,14 +98,34 @@ staging toggle and the CRS mode. It contains no secrets.
   | hermes | + PATCH | 20 MiB | 20/s | 3600 s | yes |
   | seafile | + PATCH | none | 200/s (sync bursts) | 1200 s | no |
   | dav | + PROPFIND PROPPATCH REPORT MKCOL MKCALENDAR COPY MOVE | 50 MiB | 30/s | 60 s | no |
-  | hass | + PATCH | 1 GiB (backups) | 50/s; `/api/webhook/` 200/s | 3600 s | yes |
+  | hass | + PATCH | 1 GiB (backups) | 50/s; `/api/webhook/` 200/s; frontend files 1000/s | 3600 s | yes |
 
   - **Rate**: a token bucket per client address (`local_ratelimit` with a wildcard
-    `remote_address` descriptor). The burst is twice the rate, and over it the client gets 429.
+    `remote_address` descriptor). The burst is twice the rate, and over it the client gets 429
+    at once (nginx's `limit_req` queued instead). HA's frontend files (`/frontend_latest/`,
+    `/frontend_es5/`, `/static/`, `/local/`) get 1000/s: its service worker precaches ~1,200
+    chunks at once, and one 429 keeps the frontend from starting.
   - **Body**: enforced on `Content-Length` (413) by a small Lua filter. Chunked uploads fall
     through to the origin's own limit.
   - **Idle timeout**: the time without a byte either way. Routes have no overall timeout, so
     long downloads and websockets are not cut.
+  - **Websockets** (hermes, hass) work over all three versions: HTTP/1.1 `Upgrade`, and
+    extended CONNECT over HTTP/2 (RFC 8441, `allow_connect`) and HTTP/3 (RFC 9220,
+    `allow_extended_connect`). The origin always gets an HTTP/1.1 `Upgrade`. HTTP/2 and HTTP/3
+    websockets carry no `Sec-WebSocket-Key`, which the origins' handshakes require (400
+    without it), so the `websocket_key` Lua filter adds a fixed one to upgrades that lack it
+    and drops the matching `Sec-WebSocket-Accept` from the answer. Envoy marks
+    `allow_extended_connect` work-in-progress: outside its threat model and security support,
+    and it logs a warning about it at startup.
+    Browsers use extended CONNECT only on a connection they already hold. Chrome and Firefox
+    don't support it over HTTP/3 yet, so from an HTTP/3 page they still open a separate
+    HTTP/1.1 connection for the socket; Safari 26 uses HTTP/3. Native clients mostly stay
+    on HTTP/1.1 (OkHttp, used by the HA Android app, only upgrades over HTTP/1.1).
+- **Seafile CORS**: the origin `http://localhost` (Obsidian on Android, for the Seafile Sync
+  plugin's "Use fetch" mode) may call Seafile cross-origin, without credentials, with the
+  plugin's headers (`cors` in `envoy.nix`). Envoy answers those preflights itself (seahub
+  would answer 403 and the file server 400) and sets `Access-Control-Allow-Origin` on the
+  responses. Other origins get Seafile's own headers, unchanged.
 - **Seafile**: `/seafhttp` (file transfer) skips the WAF entirely. Envoy streams request and
   response bodies anyway. `X-Forwarded-Protocol` is stripped from requests, because seahub's
   gunicorn rejects it next to `X-Forwarded-Proto`.

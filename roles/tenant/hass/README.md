@@ -78,8 +78,9 @@ Moved off the HAOS VM in November 2026 by a one-off playbook, since removed
 ## Verify
 
 - The edge serves Home Assistant over HTTP/3 and HTTPS over TCP and requires TLS 1.3.
-  Check that the frontend loads over TCP and that `/api/websocket` upgrades over HTTP/1.1
-  and sends the `auth_required` message.
+  Check that the frontend loads over TCP and that `/api/websocket` connects (HTTP/1.1, or
+  HTTP/2/HTTP/3 when the browser can; see `roles/tenant/edge/README.md`) and sends the
+  `auth_required` message.
 - In CT113: `docker logs homeassistant` has no `http`/`trusted_proxies` errors and no recovery
   mode; `curl -s -o /dev/null -w '%{http_code}' http://[::1]:8123/api/` prints `401`.
 - From outside the house, over IPv4 and IPv6: `openssl s_client -connect hass.us.example.org:443

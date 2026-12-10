@@ -22,7 +22,8 @@ Nous Portal OAuth client `agent:cmuqdu4i60002qe06c1a72bve` and the public
 callback `https://hermes.us.example.org/auth/callback`. Public clients reach
 CT108 only through the edge (`roles/tenant/edge`), which
 terminates TLS (IPv6 directly, IPv4 through the router's Jool NAT64).
-The dashboard supports HTTP/3 and HTTPS over TCP. WebSocket upgrades use HTTP/1.1.
+The dashboard supports HTTP/3 and HTTPS over TCP. Its WebSockets use HTTP/2 or HTTP/3
+when the browser can (see `roles/tenant/edge/README.md`), and HTTP/1.1 otherwise.
 
 ## Network and secrets
 

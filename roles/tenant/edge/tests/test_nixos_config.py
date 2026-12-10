@@ -16,6 +16,8 @@ Opt-in, both slow:
   EDGE_NIX_BUILD=1       builds the system closure
 """
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -184,8 +186,24 @@ class NixosConfig(unittest.TestCase):
             vhosts = hcm(c)["route_config"]["virtual_hosts"]
             self.assertEqual([v["domains"] for v in vhosts], [[sni, f"{sni}:443"], ["*"]])
             self.assertEqual(vhosts[-1]["routes"][0]["direct_response"]["status"], 421)
+            # WebSockets over HTTP/2 (RFC 8441 extended CONNECT).
+            self.assertEqual(hcm(c)["http2_protocol_options"], {"allow_connect": True})
+
+    def test_http2_only_sites_refuse_http1_at_the_handshake(self):
+        h2_only = {"dav", "seafile"}
+        for c in self.listeners["https_tcp"]["filter_chains"]:
+            site = next(k for k, v in HOSTS.items() if v == c["filter_chain_match"]["server_names"][0])
             tls = c["transport_socket"]["typed_config"]["common_tls_context"]
-            self.assertEqual(tls["alpn_protocols"], ["h2", "http/1.1"])
+            if site in h2_only:
+                self.assertEqual(c["filter_chain_match"].get("application_protocols"), ["h2"], site)
+                self.assertEqual(tls["alpn_protocols"], ["h2"], site)
+                self.assertEqual(hcm(c)["codec_type"], "HTTP2", site)
+            else:
+                self.assertNotIn("application_protocols", c["filter_chain_match"], site)
+                self.assertEqual(tls["alpn_protocols"], ["h2", "http/1.1"], site)
+                self.assertEqual(hcm(c)["codec_type"], "AUTO", site)
+        # Still no catch-all chain a refused client could fall into.
+        self.assertTrue(all(c["filter_chain_match"].get("server_names") for c in self.listeners["https_tcp"]["filter_chains"]))
 
     def test_node_identity_for_sds(self):
         # envoy refuses SDS without it: "node 'id' and 'cluster' are required".
@@ -209,6 +227,9 @@ class NixosConfig(unittest.TestCase):
         self.assertIn("quic_options", l["udp_listener_config"])
         manager = hcm(l["filter_chains"][0])
         self.assertEqual(manager["codec_type"], "HTTP3")
+        # WebSockets over HTTP/3 (RFC 9220 extended CONNECT).
+        self.assertEqual(manager["http3_protocol_options"], {"allow_extended_connect": True})
+        self.assertNotIn("http2_protocol_options", manager)
         domains = [v["domains"][0] for v in manager["route_config"]["virtual_hosts"]]
         self.assertEqual(sorted(domains[:-1]), sorted(HOSTS.values()))
         self.assertEqual(domains[-1], "*")
@@ -244,8 +265,10 @@ class NixosConfig(unittest.TestCase):
         names = [f["name"] for f in manager["http_filters"]]
         self.assertEqual(names, [
             "envoy.filters.http.local_ratelimit",
+            "envoy.filters.http.cors",
             "envoy.filters.http.lua",
             "envoy.filters.http.ext_authz",
+            "websocket_key",
             "envoy.filters.http.router",
         ])
         authz = http_filter(manager, "envoy.filters.http.ext_authz")
@@ -288,12 +311,46 @@ class NixosConfig(unittest.TestCase):
         self.assertEqual(rates, {"matrix": 20, "hermes": 20, "seafile": 200, "dav": 30, "hass": 50})
         webhook = next(r for r in self.vhost("hass")["routes"] if r["match"].get("prefix") == "/api/webhook/")
         self.assertEqual(per_ip(webhook["typed_per_filter_config"]["envoy.filters.http.local_ratelimit"]), 200)
+        # HA's frontend files: the service worker precaches ~1,200 at once.
+        for prefix in ("/frontend_latest/", "/frontend_es5/", "/static/", "/local/"):
+            route = next(r for r in self.vhost("hass")["routes"] if r["match"].get("prefix") == prefix)
+            self.assertEqual(per_ip(route["typed_per_filter_config"]["envoy.filters.http.local_ratelimit"]), 1000, prefix)
+            self.assertEqual(route["route"]["cluster"], "origin_hass")
         lua = http_filter(hcm(self.listeners["https_tcp"]["filter_chains"][0]), "envoy.filters.http.lua")
         limits = {k: int(re.search(r"length > (\d+)", v["inline_string"]).group(1)) for k, v in lua["source_codes"].items()}
         mib = 1024 * 1024
         self.assertEqual(limits, {"maxbody_matrix": 20 * mib, "maxbody_hermes": 20 * mib,
                                   "maxbody_dav": 50 * mib, "maxbody_hass": 1024 * mib})
+        for k, v in lua["source_codes"].items():
+            # A missing Content-Length must not reach tonumber() as "no value" (a Lua error).
+            self.assertIn('get("content-length") or "")', v["inline_string"], k)
         self.assertTrue(self.vhost("seafile")["typed_per_filter_config"]["envoy.filters.http.lua"]["disabled"])
+
+    def test_websocket_key_for_http2_and_http3_upgrades(self):
+        quic = hcm(self.listeners["https_quic"]["filter_chains"][0])
+        for manager in [hcm(c) for c in self.listeners["https_tcp"]["filter_chains"]] + [quic]:
+            self.assertEqual([f["name"] for f in manager["http_filters"]][-2:], ["websocket_key", "envoy.filters.http.router"])
+        lua = http_filter(quic, "websocket_key")["default_source_code"]["inline_string"]
+        key = re.search(r'local KEY = "([^"]+)"', lua).group(1)
+        accept = re.search(r'local ACCEPT = "([^"]+)"', lua).group(1)
+        self.assertEqual(len(base64.b64decode(key, validate=True)), 16)  # RFC 6455: 16 bytes
+        guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        self.assertEqual(accept, base64.b64encode(hashlib.sha1((key + guid).encode()).digest()).decode())
+        # A missing header must not reach a comparison or tonumber() as "no value".
+        self.assertIn('headers:get("sec-websocket-key") == nil', lua)
+
+    def test_cors_only_for_obsidian_on_seafile(self):
+        for site in HOSTS:
+            cfg = self.vhost(site)["typed_per_filter_config"]
+            if site != "seafile":
+                self.assertNotIn("envoy.filters.http.cors", cfg, site)
+                continue
+            cors = cfg["envoy.filters.http.cors"]
+            self.assertEqual(cors["allow_origin_string_match"], [{"exact": "http://localhost"}])
+            self.assertFalse(cors["allow_credentials"])
+            headers = [h.strip() for h in cors["allow_headers"].split(",")]
+            self.assertEqual(sorted(headers), ["authorization", "content-type", "seafile-repo-token", "x-seafile-otp"])
+            self.assertIn("PUT", cors["allow_methods"])
 
     def test_security_headers(self):
         def headers(site):

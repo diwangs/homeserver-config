@@ -22,7 +22,10 @@ let
   # proxy_read_timeout (time without a byte either way); there is no overall route
   # timeout, so long downloads, long-polls and websockets are bounded by it alone.
   # rate is the per-client sustained request rate (burst is twice that); maxBody null
-  # means no limit at the edge.
+  # means no limit at the edge. http1 = false makes TCP 443 HTTP/2-only for the site (see
+  # httpsTcp); HTTP/3 is unaffected. Only for sites whose clients all speak HTTP/2:
+  # HTTP/1.1-only clients (OkHttp websockets, aiohttp, node:https, Synapse federation,
+  # Android's HttpURLConnection) can't connect at all.
   baseMethods = [
     "GET"
     "POST"
@@ -67,6 +70,10 @@ let
       host = site.seafileHostName;
       upstream = site.seafileUpstream;
       port = 80;
+      # SeaDrive (libcurl with nghttp2), SeaDrive GUI (Qt 6), browsers and the Android
+      # app's OkHttp calls speak HTTP/2. Watch the Android app's Dalvik/HttpURLConnection
+      # requests (HTTP/1.1 only, e.g. some downloads) after this change.
+      http1 = false;
       methods = baseMethods ++ [ "PATCH" ];
       maxBody = null;
       rate = 200;
@@ -74,6 +81,22 @@ let
       websockets = false;
       stripRequestHeaders = [ "x-forwarded-protocol" ];
       wafBypassPrefixes = [ "/seafhttp" ];
+      # The Seafile Sync Obsidian plugin with "Use fetch" calls Seafile from Obsidian's
+      # web view, so each request needs a CORS preflight, which seahub (403) and the file
+      # server (400, which CrowdSec counts) both refuse. Without "Use fetch", Obsidian on
+      # Android sends the plugin's requests through Android's HttpURLConnection, which is
+      # HTTP/1.1-only and so cannot reach this HTTP/2-only site. http://localhost is
+      # Obsidian's origin on Android (Capacitor). No credentials: the plugin sends its
+      # token in Authorization, and no cookie is ever sent cross-origin.
+      cors = {
+        origins = [ "http://localhost" ];
+        headers = [
+          "authorization"
+          "content-type"
+          "seafile-repo-token"
+          "x-seafile-otp"
+        ];
+      };
     };
 
     # Radicale (CalDAV/CardDAV): WebDAV methods, small bodies. 401s are routine (clients
@@ -82,6 +105,8 @@ let
       host = site.davHostName;
       upstream = site.davUpstream;
       port = 80;
+      # Evolution (libsoup 3), DAVx5 (OkHttp) and browsers speak HTTP/2.
+      http1 = false;
       methods = baseMethods ++ [
         "PROPFIND"
         "PROPPATCH"
@@ -99,10 +124,15 @@ let
 
     # Home Assistant, on its backend ULA and HA's own port (dmz -> backend forwarding).
     # HA trusts X-Forwarded-For from this guest only, so its login ban sees the real
-    # client. One websocket (/api/websocket) held open for hours; a cold frontend load
-    # fetches ~100 assets at once. Backup uploads (up to 1 GB) are not buffered for the
-    # WAF. The companion apps' webhooks burst when an app flushes its queue, so they get
-    # their own limit; each webhook id is an unguessable secret checked by HA itself.
+    # client. One websocket (/api/websocket) held open for hours. Backup uploads (up to
+    # 1 GB) are not buffered for the WAF. The companion apps' webhooks burst when an app
+    # flushes its queue, so they get their own limit; each webhook id is an unguessable
+    # secret checked by HA itself. So do the frontend's static files: its service worker
+    # precaches every chunk at once on install (~1,200 files in sw-modern.js), on top of
+    # the page's own loads. Envoy rejects over the burst (429) where nginx's limit_req
+    # queued, and one rejected chunk keeps the frontend from starting (no /auth/token, no
+    # websocket) and fails the install, which then repeats on every load. They are
+    # content-hashed files, cheap to serve.
     hass = {
       host = site.hassHostName;
       upstream = site.hassUpstream;
@@ -118,7 +148,19 @@ let
           prefix = "/api/webhook/";
           rate = 200;
         }
-      ];
+      ]
+      ++
+        map
+          (prefix: {
+            inherit prefix;
+            rate = 1000;
+          })
+          [
+            "/frontend_latest/"
+            "/frontend_es5/"
+            "/static/"
+            "/local/"
+          ];
       noBodyInspectionPrefixes = [ "/api/backup/upload" ];
     };
   };
@@ -438,12 +480,43 @@ let
   };
 
   # Request bodies over the site's limit are refused (413) on Content-Length. Chunked
-  # uploads have none and fall through to the origin's own limit.
+  # uploads have none and fall through to the origin's own limit. Without the header,
+  # get() returns no value at all (not nil), and tonumber() with no argument raises
+  # (Envoy logs the error and lets the request through), hence the `or ""`.
   maxBodyLua = limit: ''
     function envoy_on_request(handle)
-      local length = tonumber(handle:headers():get("content-length"))
+      local length = tonumber(handle:headers():get("content-length") or "")
       if length ~= nil and length > ${toString limit} then
         handle:respond({[":status"] = "413"}, "Request body too large")
+      end
+    end
+  '';
+
+  # WebSockets over HTTP/2 and HTTP/3 (extended CONNECT, RFC 8441/9220) carry no
+  # Sec-WebSocket-Key: those RFCs drop it. Envoy forwards them to the HTTP/1.1 origins as
+  # an ordinary Upgrade, whose handshake needs one (HA's aiohttp and Hermes' uvicorn answer
+  # 400 without it). So an upgrade that arrives without a key gets a fixed, well-formed one,
+  # and the Sec-WebSocket-Accept the origin derives from it is dropped from the answer: an
+  # HTTP/2 or HTTP/3 client neither expects nor checks it. HTTP/1.1 clients send their own
+  # key (and check the accept), so they are left alone.
+  websocketKeyLua = ''
+    -- 16 fixed bytes, base64; any well-formed key will do on the edge -> origin hop.
+    local KEY = "0RCdPmA+apQFg2aLBW7phw=="
+    -- What an origin answers for KEY: base64(sha1(KEY .. the RFC 6455 GUID)).
+    local ACCEPT = "rFv6HTnF+/ie3T/Y5yyve02UpzE="
+
+    function envoy_on_request(handle)
+      local headers = handle:headers()
+      local upgrade = headers:get("upgrade")
+      if upgrade ~= nil and string.lower(upgrade) == "websocket"
+          and headers:get("sec-websocket-key") == nil then
+        headers:add("sec-websocket-key", KEY)
+      end
+    end
+
+    function envoy_on_response(handle)
+      if handle:headers():get("sec-websocket-accept") == ACCEPT then
+        handle:headers():remove("sec-websocket-accept")
       end
     end
   '';
@@ -452,6 +525,9 @@ let
     "@type" = "type.googleapis.com/envoy.extensions.filters.http.lua.v3.LuaPerRoute";
   }
   // (if s.maxBody == null then { disabled = true; } else { name = "maxbody_${name}"; });
+
+  # Whether the site still accepts HTTP/1.1 on TCP 443 (the default).
+  http1 = s: s.http1 or true;
 
   methodRegex = methods: "^(${lib.concatStringsSep "|" methods})$";
 
@@ -514,6 +590,17 @@ let
         direct_response.status = 405;
       }
     ];
+
+  # Envoy answers a matching preflight itself (it never reaches the origin) and sets
+  # Access-Control-Allow-Origin on the actual responses, replacing an origin's own.
+  corsPolicy = s: {
+    "@type" = "type.googleapis.com/envoy.extensions.filters.http.cors.v3.CorsPolicy";
+    allow_origin_string_match = map (o: { exact = o; }) s.cors.origins;
+    allow_methods = lib.concatStringsSep ", " s.methods;
+    allow_headers = lib.concatStringsSep ", " s.cors.headers;
+    allow_credentials = false;
+    max_age = "86400";
+  };
 
   extAuthzDisabled = {
     "@type" = "type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute";
@@ -611,7 +698,8 @@ let
     typed_per_filter_config = {
       "envoy.filters.http.local_ratelimit" = rateLimit name s.rate;
       "envoy.filters.http.lua" = luaPerRoute name s;
-    };
+    }
+    // lib.optionalAttrs (s ? cors) { "envoy.filters.http.cors" = corsPolicy s; };
   };
 
   # Any other authority on a connection: 421, so a client reusing a TCP connection for
@@ -634,6 +722,13 @@ let
         "@type" = "type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit";
         stat_prefix = "ratelimit";
       };
+    }
+    # CORS for sites with a `cors` policy (corsPolicy); a no-op elsewhere. After the rate
+    # limit, so preflights still count; before Lua and ext_authz, since a preflight is
+    # answered here and never reaches the origin.
+    {
+      name = "envoy.filters.http.cors";
+      typed_config."@type" = "type.googleapis.com/envoy.extensions.filters.http.cors.v3.Cors";
     }
     {
       name = "envoy.filters.http.lua";
@@ -663,6 +758,15 @@ let
           allow_partial_message = true;
           pack_as_bytes = true;
         };
+      };
+    }
+    # Supplies the Sec-WebSocket-Key that HTTP/2 and HTTP/3 websockets lack (websocketKeyLua).
+    # After ext_authz, so CrowdSec sees the request as the client sent it.
+    {
+      name = "websocket_key";
+      typed_config = {
+        "@type" = "type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua";
+        default_source_code.inline_string = websocketKeyLua;
       };
     }
     {
@@ -718,22 +822,44 @@ let
         typed_config."@type" = "type.googleapis.com/envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector";
       }
     ];
+    # A site with http1 = false needs "h2" in the ClientHello's ALPN: a client that offers
+    # only http/1.1, or no ALPN, matches no chain and the connection is closed before the
+    # handshake, like an unknown SNI (counted as listener.[::]_443.no_filter_chain_match,
+    # never in the access log). It advertises only h2, and its codec is HTTP/2-only, so
+    # nothing on that chain can fall back to HTTP/1.1.
     filter_chains = lib.mapAttrsToList (name: s: {
-      filter_chain_match.server_names = [ s.host ];
+      filter_chain_match = {
+        server_names = [ s.host ];
+      }
+      // lib.optionalAttrs (!http1 s) { application_protocols = [ "h2" ]; };
       transport_socket = {
         name = "envoy.transport_sockets.tls";
         typed_config = {
           "@type" = "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext";
-          common_tls_context = commonTlsContext [
-            "h2"
-            "http/1.1"
-          ];
+          common_tls_context = commonTlsContext (
+            if http1 s then
+              [
+                "h2"
+                "http/1.1"
+              ]
+            else
+              [ "h2" ]
+          );
         };
       };
       filters = [
         (httpConnectionManager {
           statPrefix = "https_${name}";
           virtualHosts = [ (virtualHost name s) ];
+          # WebSockets over HTTP/2 (RFC 8441 extended CONNECT). Browsers use it only on an
+          # HTTP/2 connection they already hold; otherwise they still open a separate
+          # HTTP/1.1 connection. Envoy treats the CONNECT as a websocket upgrade (the
+          # routes' websocket toggles apply) and sends the origin an HTTP/1.1 Upgrade,
+          # with the Sec-WebSocket-Key the websocket_key filter supplies.
+          extra = {
+            http2_protocol_options.allow_connect = true;
+          }
+          // lib.optionalAttrs (!http1 s) { codec_type = "HTTP2"; };
         })
       ];
     }) sites;
@@ -768,7 +894,11 @@ let
             virtualHosts = lib.mapAttrsToList virtualHost sites;
             extra = {
               codec_type = "HTTP3";
-              http3_protocol_options = { };
+              # WebSockets over HTTP/3 (RFC 9220). Safari 26 uses it. Chrome and Firefox don't
+              # yet, so from an HTTP/3 page they open the WebSocket on a separate HTTP/1.1
+              # connection. Envoy marks this field work-in-progress: outside its threat model
+              # and security support, may change, and it logs a warning about it at startup.
+              http3_protocol_options.allow_extended_connect = true;
             };
           })
         ];

@@ -48,7 +48,8 @@ For now, DHCP is the database.
   GUA directly. IPv4 UDP and TCP 443 go through the router's DNAT and Jool static
   mappings to the edge ULA. Jool clients appear as `64:ff9b::<their IPv4>`.
 - Envoy terminates TLS 1.3 with a wildcard certificate (DNS-01). All five public
-  web services support HTTP/3 on UDP 443 and HTTP/2 and HTTP/1.1 on TCP 443.
+  web services support HTTP/3 on UDP 443 and HTTP/2 on TCP 443; all but dav and seafile also
+  accept HTTP/1.1 there (`http1` in the edge's `envoy.nix`).
   WAN TCP 80 is closed.
 - Frigate's WebRTC media (TCP 8555) takes the same path; the edge relays it to go2rtc at L4.
 - Home Assistant (CT113, backend) is behind the edge too: the edge reaches its backend ULA
