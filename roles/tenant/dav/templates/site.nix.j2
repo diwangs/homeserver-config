@@ -6,7 +6,7 @@
 # baked into the image. The htpasswd file goes to a root-only path via tasks/secrets.yml.
 {
   hostName = {{ dav_hostname | to_json }};
-  # The public edge (roles/tenant/bunkerweb), the only client allowed on port 80.
-  edgeAddress = {{ hostvars['bunkerweb'].ansible_host | to_json }};
+  # The public edge (roles/tenant/edge), the only client allowed on port 80.
+  edgeAddress = {{ hostvars['edge'].ansible_host | to_json }};
   radicaleVersion = {{ dav_version | string | to_json }};
 }

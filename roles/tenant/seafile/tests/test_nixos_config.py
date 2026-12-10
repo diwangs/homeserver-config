@@ -68,7 +68,7 @@ class NixosConfig(unittest.TestCase):
 
     def test_docker_backend_and_three_containers(self):
         self.assertEqual(self.eval("virtualisation.oci-containers.backend"), "docker")
-        # TLS is terminated by roles/tenant/bunkerweb; there is no Caddy front any more.
+        # TLS is terminated by roles/tenant/edge; there is no Caddy front any more.
         self.assertEqual(set(self.containers), {"seafile-mysql", "seafile-redis", "seafile"})
 
     def test_images_are_pinned(self):

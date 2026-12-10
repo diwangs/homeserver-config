@@ -1,0 +1,12 @@
+---
+# CrowdSec AppSec (the WAF): false runs the OWASP CRS out-of-band, which alerts without
+# blocking (like ModSecurity's DetectionOnly), and keeps the scenario that would ban on
+# repeated CRS matches in simulation. Flip to true once `cscli alerts list` shows no
+# false positives from normal Matrix/Seafile/Hermes/HA/DAV use. Virtual patching (known
+# CVEs) blocks either way.
+edge_appsec_crs_inband: false
+
+# Frigate's dmz (VLAN 6) ULA, where go2rtc publishes WebRTC media on 8555 — the
+# frigate-dmz lease (hostid 22) in host_vars/prydwen.yml. Not the inventory address,
+# which is frigate's backend (VLAN 3) NIC, where 8555 is firewalled off.
+edge_frigate_webrtc_upstream: fd5a:715f:1edc:a706::22

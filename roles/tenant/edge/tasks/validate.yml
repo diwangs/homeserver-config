@@ -1,0 +1,29 @@
+---
+# Fail fast, before anything is changed in the guest: without the token lego cannot
+# issue the wildcard, and every site would keep serving the self-signed placeholder.
+- name: Require the Cloudflare DNS-01 token
+  ansible.builtin.assert:
+    that:
+      - edge_cloudflare_api_token | length >= 32
+      # Read whole as CF_DNS_API_TOKEN_FILE: stray whitespace would become part of it.
+      - edge_cloudflare_api_token is not search('[\s]')
+    fail_msg: >-
+      Missing or invalid vault_openwrt_cloudflare_api_token in group_vars/all/vault.yml
+      (a Cloudflare API token with Zone:DNS:Edit on the public zone, one line).
+    quiet: true
+  no_log: true
+
+- name: Require the public hostnames
+  ansible.builtin.assert:
+    that:
+      - matrix_hostname is match('^matrix\.us\..+')
+      - hermes_hostname is match('^hermes\.us\..+')
+      - seafile_hostname is match('^seafile\.us\..+')
+      - dav_hostname is match('^dav\.us\..+')
+      - hass_hostname is match('^hass\.us\..+')
+      - acme_email | length > 0
+    fail_msg: >-
+      The *.us hostnames (group_vars/all/vars.yml) must sit directly under
+      us.<public_domain>, which is all the wildcard certificate covers; check
+      vault_public_domain and vault_acme_email.
+    quiet: true

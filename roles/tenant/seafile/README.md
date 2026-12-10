@@ -13,7 +13,7 @@ Seafile Community Edition on LXC 109, in the dmz (VLAN 6), publicly reachable at
 |---|---|
 | vmid / hostname | 109 / `seafile` (unprivileged, `nesting=1`) |
 | Address | `fd5a:715f:1edc:a706::2a` (dmz, DHCPv6 reservation) |
-| Public name | `seafile.us.example.org` — a CNAME to the BunkerWeb edge (CT110, `roles/tenant/bunkerweb`) |
+| Public name | `seafile.us.example.org` — a CNAME to the edge (CT110, `roles/tenant/edge`) |
 | Ports | 80 (plain-HTTP origin, reachable from the edge only); TLS is terminated by the edge |
 | Guest OS | NixOS (like `matrix`); the application runs as Docker containers declared with `virtualisation.oci-containers` |
 
@@ -85,7 +85,7 @@ Guards:
 Deliberate deviations from upstream:
 
 - **No TLS front here**: upstream's `caddy-docker-proxy` (which would hold `/var/run/docker.sock`)
-  is replaced by the shared BunkerWeb edge (`roles/tenant/bunkerweb`), which terminates TLS with
+  is replaced by the shared edge (`roles/tenant/edge`), which terminates TLS with
   the `*.us` wildcard and proxies to Seafile's own nginx on port 80.
 - **Not deployed**: SeaDoc, notification server, Seafile AI, metadata server (upstream
   optional extensions). `ENABLE_SEADOC` is set to `false` explicitly (upstream defaults it
@@ -151,10 +151,10 @@ live database or admin account; change those in the app / MariaDB. Rotating
   `duid: ["00020000ab1173656166696c006d%73656166"]`, and `tests/test_seafile_wiring.py` fails if the two
   ever disagree. The `mac` is pinned too (`hwaddr` in `host_vars/seafile.yml`). Addressing is
   systemd-networkd's, declared in the image (`10-eth6`); there is no `networkd_interfaces` pct-exec step.
-- **Ingress**: the BunkerWeb edge, directly: IPv6 to its GUA, IPv4 by the router's wan4 address through
+- **Ingress**: the edge, directly: IPv6 to its GUA, IPv4 by the router's wan4 address through
   its Jool NAT64. The edge redirects 80 to https.
 - **TLS**: terminated by the edge with the `*.us` wildcard (DNS-01); see
-  `roles/tenant/bunkerweb/README.md`. Upload limits, timeouts and the ModSecurity exemption for
+  `roles/tenant/edge/README.md`. Upload limits, timeouts and the WAF exemption for
   `/seafhttp` are set there.
 
 ## Storage and backup
@@ -195,8 +195,8 @@ relying on it.
    `init_tenant.yml` stage for this guest.) The first run pulls the images and Seafile initialises,
    which takes a minute or two.
 5. **Create `seafile.us.example.org` in Cloudflare** as a CNAME to `edge.us.example.org` (DNS-only);
-   see `roles/tenant/bunkerweb/README.md`.
-6. Make sure the edge is up (`roles/tenant/bunkerweb`, `docker logs bunkerweb-scheduler` shows the
+   see `roles/tenant/edge/README.md`.
+6. Make sure the edge is up (`roles/tenant/edge`, `journalctl -u acme-order-renew-us-wildcard` shows the
    wildcard), then sign in at
    `https://seafile.us.example.org` as `vault_seafile_admin_email`.
 7. Confirm the first dump: `systemctl start seafile-db-dump` and check `/mnt/seafile-backup`.

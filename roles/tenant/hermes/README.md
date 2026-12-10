@@ -12,7 +12,7 @@ Two NixOS LXCs share one pinned Hermes flake but have separate state and process
 | Network | VLAN 3, `fd5a:715f:1edc:a703::28` | VLAN 6, `fd5a:715f:1edc:a706::29` |
 | Memory / swap | 8 / 8 GiB | 2 / 2 GiB |
 | Services | Agent API :8642, dashboard :9119 | Matrix gateway, nginx :80 (origin for the edge) |
-| Public name | Behind CT108 only | `hermes.us.example.org` (via the BunkerWeb edge, CT110) |
+| Public name | Behind CT108 only | `hermes.us.example.org` (via the edge, CT110) |
 | Backup path on host | `Backup/hermes` | `Backup/hermes-gateway` |
 
 CT108 runs upstream `hermes gateway` in proxy mode. It decrypts Matrix messages,
@@ -20,7 +20,7 @@ forwards turns to CT107 over the authenticated API, and encrypts replies. CT107
 keeps model credentials, sessions, tools, and the dashboard. The dashboard uses
 Nous Portal OAuth client `agent:cmuqdu4i60002qe06c1a72bve` and the public
 callback `https://hermes.us.example.org/auth/callback`. Public clients reach
-CT108 only through the BunkerWeb edge (`roles/tenant/bunkerweb`), which
+CT108 only through the edge (`roles/tenant/edge`), which
 terminates TLS (IPv6 directly, IPv4 through the router's Jool NAT64).
 The dashboard supports HTTP/3 and HTTPS over TCP. WebSocket upgrades use HTTP/1.1.
 
@@ -29,7 +29,7 @@ The dashboard supports HTTP/3 and HTTPS over TCP. WebSocket upgrades use HTTP/1.
 Prydwen reserves CT108's hostid `29` with MAC `BC:24:11:6C:29:01`, DUID
 `00020000ab116865726d6777006c`, and IAID `0x686d6777`; that address is only
 used inside the house. `hermes.us.example.org` is a CNAME to `edge.us.example.org`, the
-BunkerWeb edge, which holds the `*.us` wildcard (DNS-01) and proxies to CT108's nginx over
+edge, which holds the `*.us` wildcard (DNS-01) and proxies to CT108's nginx over
 plain HTTP on its ULA; CT108 has no certificate of its own. The router forwards nothing
 from wan to CT108.
 
@@ -66,7 +66,7 @@ API rejects requests without the bearer key; check `systemctl status hermes-agen
 guests, `hermes-backend` on CT107, and nginx on CT108, and that CT108 stays below its 2 GiB
 memory limit.
 
-Public ingress is the BunkerWeb edge (`roles/tenant/bunkerweb/README.md`):
+Public ingress is the edge (`roles/tenant/edge/README.md`):
 `hermes.us.example.org` is a CNAME to `edge.us.example.org`. Check HTTPS and the HTTP
 redirect over both IPv4 and IPv6 after changing the records.
 

@@ -80,8 +80,8 @@ prydwen_jool:
   reserved_ports: 32768-32999
   translated_ports: 33000-65535
 
-# Inbound IPv4 to the IPv6-only BunkerWeb edge, through Jool's static NAT64 mappings: the
-# router DNATs wan4:<wan_port> to the translator's <translated_port> (redirect_bunkerweb_*
+# Inbound IPv4 to the IPv6-only edge, through Jool's static NAT64 mappings: the
+# router DNATs wan4:<wan_port> to the translator's <translated_port> (redirect_edge_*
 # below), and Jool turns that into <ipv6>:<port>. The edge's ULA is used rather than its GUA
 # because a static mapping cannot follow a changing prefix. translated_port must be inside
 # translated_ports above.
@@ -107,8 +107,19 @@ prydwen_uci_absent_options:
 prydwen_uci_absent_sections:
   - config: firewall
     type: redirect
-    find: { name: DNAT-BunkerWeb-http }
+    find: { name: DNAT-Edge-http }
     enabled: "{{ public_https_only | bool }}"
+  # The edge's rules and redirects from its BunkerWeb days, renamed *-Edge-* (and the lease
+  # host_edge) when it became Envoy + CrowdSec. Safe to drop once every router has run.
+  - { config: firewall, type: rule, find: { name: Allow-BunkerWeb } }
+  - { config: firewall, type: rule, find: { name: Allow-BunkerWeb-QUIC } }
+  - { config: firewall, type: rule, find: { name: Allow-NAT64-BunkerWeb } }
+  - { config: firewall, type: rule, find: { name: Allow-NAT64-BunkerWeb-QUIC } }
+  - { config: firewall, type: redirect, find: { name: DNAT-BunkerWeb-http } }
+  - { config: firewall, type: redirect, find: { name: DNAT-BunkerWeb-https } }
+  - { config: firewall, type: redirect, find: { name: DNAT-BunkerWeb-quic } }
+  - { config: firewall, type: redirect, find: { name: DNAT-BunkerWeb-webrtc } }
+  - { config: dhcp, type: host, find: { name: bunkerweb } }
   # End hosts own DSCP classification; prydwen only queues existing markings.
   - { config: firewall, type: rule, find: { name: Prioritize-USBIP-to-server } }
   - { config: firewall, type: rule, find: { name: Prioritize-USBIP-from-server } }
@@ -137,8 +148,8 @@ prydwen_uci_absent_sections:
     type: route6
     find:
       target: 64:ff9a::/96
-  # The blanket WAN->DMZ forwarding. Replaced by a per-host rule (rule_bunkerweb), so only the
-  # BunkerWeb edge is reachable from the internet in the dmz. The edge serves the *.us services
+  # The blanket WAN->DMZ forwarding. Replaced by a per-host rule (rule_edge), so only the
+  # edge is reachable from the internet in the dmz. The edge serves the *.us services
   # and relays Frigate's WebRTC media.
   - config: firewall
     type: forwarding
@@ -188,7 +199,7 @@ prydwen_uci_absent_sections:
     type: rule
     find:
       name: Allow-Frigate-WebRTC
-  # Home Assistant is behind the BunkerWeb edge as hass.us (a CNAME to edge.us), so its
+  # Home Assistant is behind the edge as hass.us (a CNAME to edge.us), so its
   # direct opening (own TLS on the backend GUA) and the old hass-us ddns record go.
   - config: ddns
     type: service
@@ -743,19 +754,19 @@ prydwen_uci_sections:
       hostid: "2a"
       duid: ["00020000ab1173656166696c006d%73656166"]
       mac: ["BC:24:11:5A:F1:09"]
-  # HTTP(S) edge (CT110, dmz): BunkerWeb terminates TLS for every *.us hostname, reached
+  # HTTP(S) edge (CT110, dmz): Envoy terminates TLS for every *.us hostname, reached
   # directly (edge_hostname's AAAA, and A via the Jool-translated wan4 forward). Assigned, not
   # discovered, like seafile: the NixOS guest pins this exact DUID/IAID
-  # in its image (roles/tenant/bunkerweb/files/nixos/configuration.nix), and hwaddr is
-  # pinned in host_vars/bunkerweb.yml.
+  # in its image (roles/tenant/edge/files/nixos/configuration.nix), and hwaddr is
+  # pinned in host_vars/edge.yml.
   - config: dhcp
     type: host
-    name: host_bunkerweb
-    find: { name: bunkerweb }
+    name: host_edge
+    find: { name: edge }
     value:
       leasetime: 10m
       hostid: "2b"
-      duid: ["00020000ab1162756e6b6572006e%62756e6b"]
+      duid: ["00020000ab11656467650000006e%65646765"]
       mac: ["BC:24:11:B0:0B:6E"]
   # Radicale (CT111, dmz). Assigned, not discovered, like seafile: the NixOS guest pins
   # this exact DUID/IAID in its image (roles/tenant/dav/files/nixos/configuration.nix), and
@@ -944,13 +955,13 @@ prydwen_uci_sections:
   # WAN -> DMZ is closed by default (no wan->dmz forwarding); each public host is
   # opened here by its stable interface identifier. "::xx/-56" matches that suffix under
   # whatever /56 the ISP currently delegates (the 6 is the dmz's ip6hint).
-  # The BunkerWeb edge, directly reachable on 443 for the *.us sites. IPv4 arrives through
+  # The edge, directly reachable on 443 for the *.us sites. IPv4 arrives through
   # the Jool-bound DNATs below, which also carry Frigate's IPv4 WebRTC media (8555, TCP relay
   # on the edge); IPv6 WebRTC goes straight to Frigate (rule_frigate_webrtc).
   - config: firewall
     type: rule
-    name: rule_bunkerweb
-    find: { name: Allow-BunkerWeb }
+    name: rule_edge
+    find: { name: Allow-Edge }
     value:
       proto: [tcp]
       src: wan
@@ -961,8 +972,8 @@ prydwen_uci_sections:
       dest_ip: ["0:0:0:6::2b/-56"]
   - config: firewall
     type: rule
-    name: rule_bunkerweb_quic
-    find: { name: Allow-BunkerWeb-QUIC }
+    name: rule_edge_quic
+    find: { name: Allow-Edge-QUIC }
     value:
       proto: [udp]
       src: wan
@@ -992,8 +1003,8 @@ prydwen_uci_sections:
   # ports to exactly that host (replies ride the existing dmz -> nat64 forwarding).
   - config: firewall
     type: rule
-    name: rule_bunkerweb_nat64
-    find: { name: Allow-NAT64-BunkerWeb }
+    name: rule_edge_nat64
+    find: { name: Allow-NAT64-Edge }
     value:
       proto: [tcp]
       src: nat64
@@ -1004,8 +1015,8 @@ prydwen_uci_sections:
       family: ipv6
   - config: firewall
     type: rule
-    name: rule_bunkerweb_quic_nat64
-    find: { name: Allow-NAT64-BunkerWeb-QUIC }
+    name: rule_edge_quic_nat64
+    find: { name: Allow-NAT64-Edge-QUIC }
     value:
       proto: [udp]
       src: nat64
@@ -1019,8 +1030,8 @@ prydwen_uci_sections:
   # at the edge as 64:ff9b::<their IPv4>.
   - config: firewall
     type: redirect
-    name: redirect_bunkerweb_http
-    find: { name: DNAT-BunkerWeb-http }
+    name: redirect_edge_http
+    find: { name: DNAT-Edge-http }
     enabled: "{{ not (public_https_only | bool) }}"
     value:
       proto: [tcp]
@@ -1033,8 +1044,8 @@ prydwen_uci_sections:
       family: ipv4
   - config: firewall
     type: redirect
-    name: redirect_bunkerweb_https
-    find: { name: DNAT-BunkerWeb-https }
+    name: redirect_edge_https
+    find: { name: DNAT-Edge-https }
     value:
       proto: [tcp]
       src: wan
@@ -1046,8 +1057,8 @@ prydwen_uci_sections:
       family: ipv4
   - config: firewall
     type: redirect
-    name: redirect_bunkerweb_quic
-    find: { name: DNAT-BunkerWeb-quic }
+    name: redirect_edge_quic
+    find: { name: DNAT-Edge-quic }
     value:
       proto: [udp]
       src: wan
@@ -1059,8 +1070,8 @@ prydwen_uci_sections:
       family: ipv4
   - config: firewall
     type: redirect
-    name: redirect_bunkerweb_webrtc
-    find: { name: DNAT-BunkerWeb-webrtc }
+    name: redirect_edge_webrtc
+    find: { name: DNAT-Edge-webrtc }
     value:
       proto: [tcp]
       src: wan
@@ -1094,8 +1105,8 @@ prydwen_uci_sections:
   # Cloudflare DDNS services. The shared API token is never logged. Hostnames come
   # from group_vars/all/vars.yml (zone in vault); `domain` is cloudflare.com-v4's
   # <host>@<zone> form.
-  # The BunkerWeb edge's public name (edge_hostname); matrix.us, hermes.us, seafile.us and
-  # frigate-webrtc.us are CNAMEs to it. AAAA from the edge's dmz lease (pinned, host_bunkerweb),
+  # The edge's public name (edge_hostname); matrix.us, hermes.us, seafile.us and
+  # frigate-webrtc.us are CNAMEs to it. AAAA from the edge's dmz lease (pinned, host_edge),
   # A from the router's own WAN address (the Jool-bound DNATs). Both records must already exist in
   # Cloudflare: ddns updates, it does not create.
   - config: ddns
@@ -1115,7 +1126,7 @@ prydwen_uci_sections:
       ip_source: script
       ip_script: >-
         /bin/sh -c "ubus call dhcp ipv6leases | jsonfilter -e
-        \"@['device']['{{ prydwen_dmz_device }}']['leases'][@.hostname='bunkerweb']['ipv6-addr'][0]['address']\""
+        \"@['device']['{{ prydwen_dmz_device }}']['leases'][@.hostname='edge']['ipv6-addr'][0]['address']\""
       interface: wan
       use_syslog: "2"
       check_unit: minutes

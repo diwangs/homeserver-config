@@ -23,7 +23,7 @@ let
   secretsDir = "/var/lib/dav/secrets";
   usersFile = "${secretsDir}/users"; # htpasswd, bcrypt
 
-  # No TLS front on this guest: the public edge (roles/tenant/bunkerweb, CT110) terminates
+  # No TLS front on this guest: the public edge (roles/tenant/edge, CT110) terminates
   # TLS with the *.us wildcard and proxies to Radicale (plain HTTP, port 80) over the dmz.
   # It is the only client allowed to reach that port (see the firewall).
   edgeAddress = site.edgeAddress;

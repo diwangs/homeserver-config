@@ -99,10 +99,10 @@
 
 # The public HTTP(S) edge for matrix, hermes, seafile, dav and hass. After the origins, so a first
 # run finds them already serving plain HTTP on :80.
-- name: Configure BunkerWeb tenant
-  hosts: bunkerweb
+- name: Configure edge tenant
+  hosts: edge
   roles:
-    - role: bunkerweb
+    - role: edge
 
 - name: Baseline for the Debian guests
   hosts: tenant_lxc:!lxc_nixos

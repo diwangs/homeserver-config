@@ -12,7 +12,7 @@ succeeded conduwuit, via the `services.matrix-tuwunel` nixpkgs module.
 |---|---|
 | vmid / hostname | 106 / `matrix` |
 | Address | `fd5a:715f:1edc:a706::27` (dmz) |
-| Public name | `matrix.us.example.org` — where it is *hosted*; served by the BunkerWeb edge (CT110, `roles/tenant/bunkerweb`) |
+| Public name | `matrix.us.example.org` — where it is *hosted*; served by the edge (CT110, `roles/tenant/edge`) |
 | `server_name` | `example.com` — its *identity*; user IDs read `@you:example.com` |
 | Ports | 80 (plain-HTTP origin, reachable from the edge only); client + federation on the edge's 443 |
 
@@ -90,7 +90,7 @@ one); `server list-backups` shows what is there.
 
 ## Public reachability
 
-`matrix.us.example.org` is a CNAME to `edge.us.example.org`, the BunkerWeb edge, not this
+`matrix.us.example.org` is a CNAME to `edge.us.example.org`, the edge, not this
 guest. IPv6 clients reach the edge's GUA; IPv4 clients reach the router's wan4 address, which
 is translated to the edge by the router's Jool NAT64. The edge terminates TLS and proxies here, and sees every
 client's real address on both families.
@@ -108,7 +108,7 @@ Verify with
 
 ## TLS
 
-TLS is terminated by the **BunkerWeb edge** (`roles/tenant/bunkerweb`, CT110) with the
+TLS is terminated by the **edge** (Envoy + CrowdSec, `roles/tenant/edge`, CT110) with the
 `*.us.example.org` wildcard, issued over Cloudflare DNS-01. Matrix requires a real
 certificate — federation and clients both reject plain HTTP — and that is what the
 edge presents for `matrix.us.example.org`.
@@ -140,7 +140,7 @@ There is **no manual DHCPv6 lease step** — see "Pinned DHCPv6 identity" below.
 6. **Create `matrix.us.example.org` in Cloudflare** as a CNAME to `edge.us.example.org`
    (DNS-only); the router's ddns keeps the edge's own records current. The certificate does
    not depend on it: the edge's wildcard is issued over DNS-01. See
-   `roles/tenant/bunkerweb/README.md`.
+   `roles/tenant/edge/README.md`.
 7. **`.well-known` at the apex** — see below.
 8. Create the admin user. Tuwunel runs admin commands at startup via `--execute` /
    `admin_execute`; `allow_registration` is off, so this is the only way in.

@@ -29,7 +29,7 @@ created) keeps each port on its VLAN and drops everything else inbound:
     `webrtc.filters.interfaces`): the dmz ULA for the LAN and the dmz GUA `::22` for remote
     clients. The GUA follows ISP prefix changes by itself, no STUN needed. The router opens
     WAN -> `::22` 8555 (`rule_frigate_webrtc` in `host_vars/prydwen.yml`).
-  - **IPv4, remote: through the BunkerWeb edge, TCP only.** This guest's IPv4 is private
+  - **IPv4, remote: through the edge, TCP only.** This guest's IPv4 is private
     (iot VLAN, behind the router's NAT), so the one listed candidate, `stun:8555`, is the
     router's WAN IPv4, found by asking Cloudflare's STUN server, then Google's
     (`frigate_webrtc_stun_servers`, IPv4 literals so the query can't go over IPv6). The

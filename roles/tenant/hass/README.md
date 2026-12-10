@@ -3,7 +3,7 @@
 > Hostnames below use `example.org` for the hosting zone (`vault_public_domain`).
 
 Home Assistant Core in **Container mode** on LXC 113 on the backend, public as
-`hass.us.example.org` through the BunkerWeb edge (`roles/tenant/bunkerweb`), which terminates
+`hass.us.example.org` through the edge (`roles/tenant/edge`), which terminates
 TLS. It replaces the HAOS VM (VM 200, previously reached directly as `hass-us.example.org` with
 its own TLS add-on; destroy that VM with `qm destroy 200` once you no longer want it as a
 fallback). The Zigbee/Thread/MQTT add-ons had already moved to the `iot` CT (`roles/tenant/iot`).

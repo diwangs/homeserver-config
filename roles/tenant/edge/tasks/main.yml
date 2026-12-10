@@ -1,0 +1,21 @@
+---
+# Reconcile the running edge guest. Runs in-guest via `pct exec` through the Proxmox
+# host (group_vars/tenant_lxc.yml), from playbooks/configure.yml.
+#
+# Same shape as roles/tenant/seafile: one flake tree and one `nixos-rebuild`. The same
+# tree built the image (tasks/build_template.yml). Envoy, CrowdSec, both bouncers and
+# the ACME units are native NixOS services in files/nixos/configuration.nix; there is
+# no Docker and no web UI.
+- name: Validate edge inputs
+  ansible.builtin.import_tasks: validate.yml
+
+# Before the rebuild: the certificate order skips itself (ConditionPathExists) until the
+# token exists, so the credential must be in place when the units first start.
+- name: Install the edge runtime credentials
+  ansible.builtin.import_tasks: secrets.yml
+
+- name: Deploy the edge NixOS configuration
+  ansible.builtin.import_tasks: nixos.yml
+
+- name: Start and check the edge services
+  ansible.builtin.import_tasks: services.yml

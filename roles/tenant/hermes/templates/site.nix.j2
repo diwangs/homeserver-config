@@ -7,7 +7,7 @@
   matrixServerName = {{ matrix_server_name | to_json }};
   matrixHostName = {{ matrix_hostname | to_json }};
   hermesHostName = {{ hermes_hostname | to_json }};
-  # The public edge (roles/tenant/bunkerweb); see gateway-configuration.nix.
-  edgeAddress = {{ hostvars['bunkerweb'].ansible_host | to_json }};
+  # The public edge (roles/tenant/edge); see gateway-configuration.nix.
+  edgeAddress = {{ hostvars['edge'].ansible_host | to_json }};
   matrixAllowedUsers = {{ hermes_matrix_allowed_users | to_json }};
 }

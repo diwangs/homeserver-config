@@ -1,0 +1,13 @@
+---
+# DNS-01 for the *.us wildcard. Reuses the router's Cloudflare DDNS token by decision
+# (it already needs Zone:DNS:Edit on the public zone). Rendered only into a root-only
+# runtime file (tasks/secrets.yml), never into the flake tree, the image or the Nix
+# store. The `default('')` only lets tasks/validate.yml report it missing.
+edge_cloudflare_api_token: "{{ vault_openwrt_cloudflare_api_token | default('') }}"
+
+# Keep in step with secretsDir and cloudflareTokenFile in files/nixos/configuration.nix.
+edge_secrets_dir: /var/lib/edge/secrets
+edge_cloudflare_token_file: "{{ edge_secrets_dir }}/cloudflare-token"
+
+# The security.acme certificate name (certName in files/nixos/configuration.nix).
+edge_acme_cert: us-wildcard

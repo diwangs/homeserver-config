@@ -15,7 +15,7 @@
     group: root
     mode: "0644"
 
-# site.nix carries the public identity and image pins (no secrets); it is not
+# site.nix carries the public identity (no secrets); it is not
 # committed, so it is rendered beside the static tree.
 - name: Render the public identity module
   ansible.builtin.template:
@@ -35,9 +35,9 @@
     cmd: |
       set -eu
       before=$(readlink -f /run/current-system)
-      nixos-rebuild switch --flake /etc/nixos#bunkerweb --no-update-lock-file
+      nixos-rebuild switch --flake /etc/nixos#edge --no-update-lock-file
       after=$(readlink -f /run/current-system)
       [ "$before" = "$after" ] || echo CHANGED
     executable: /bin/sh
-  register: bunkerweb_rebuild
-  changed_when: "'CHANGED' in bunkerweb_rebuild.stdout"
+  register: edge_rebuild
+  changed_when: "'CHANGED' in edge_rebuild.stdout"

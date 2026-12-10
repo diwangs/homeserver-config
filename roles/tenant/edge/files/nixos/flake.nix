@@ -1,5 +1,5 @@
 {
-  description = "BunkerWeb edge for sentinel-lp (LXC 110, dmz)";
+  description = "Public HTTP(S) edge (Envoy + CrowdSec) for sentinel-lp (LXC 110, dmz)";
 
   inputs = {
     # FlakeHub semver: "0.1" is the newest *unstable* nixpkgs ("0" would be the
@@ -36,12 +36,12 @@
       ];
     in
     {
-      # Used in-container by `nixos-rebuild switch --flake /etc/nixos#bunkerweb`.
-      nixosConfigurations.bunkerweb = nixpkgs.lib.nixosSystem {
+      # Used in-container by `nixos-rebuild switch --flake /etc/nixos#edge`.
+      nixosConfigurations.edge = nixpkgs.lib.nixosSystem {
         inherit system modules;
       };
 
-      # Used on the workstation by roles/tenant/bunkerweb/tasks/build_template.yml to produce
+      # Used on the workstation by roles/tenant/edge/tasks/build_template.yml to produce
       # the vztmpl tarball uploaded to Proxmox.
       packages.${system}.proxmox-lxc = nixos-generators.nixosGenerate {
         inherit system modules;

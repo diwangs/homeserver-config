@@ -3,7 +3,7 @@
 > Hostnames below use `example.org` for the hosting zone (`vault_public_domain`).
 
 [Radicale](https://radicale.org/) CalDAV/CardDAV server on LXC 111 in the dmz, public as
-`dav.us.example.org` through the BunkerWeb edge (`roles/tenant/bunkerweb`). It replaces the
+`dav.us.example.org` through the edge (`roles/tenant/edge`). It replaces the
 contacts and calendars that lived in Nextcloud.
 
 | | |
@@ -78,7 +78,7 @@ The unit skips itself until that file exists. Changing the vault entry restarts 
    The wildcard certificate already covers it.
 2. `ansible-playbook playbooks/configure.yml --limit prydwen` (DHCP lease `host_dav`).
 3. `ansible-playbook playbooks/init_proxmox.yml --limit sentinel-lp` (creates CT111), then
-   `ansible-playbook playbooks/configure.yml --limit sentinel-lp,dav,bunkerweb`.
+   `ansible-playbook playbooks/configure.yml --limit sentinel-lp,dav,edge`.
 
 Verify from outside the house:
 

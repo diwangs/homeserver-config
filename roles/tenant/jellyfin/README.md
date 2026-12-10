@@ -1,7 +1,7 @@
 # Jellyfin (`jellyfin`)
 
 Jellyfin media server on LXC 103 on the backend, **internal only**: no public hostname, no
-BunkerWeb edge, no WAN opening. Clients on the home LANs reach it directly over the router's
+edge, no WAN opening. Clients on the home LANs reach it directly over the router's
 `internal -> backend` forwarding; the guest VLAN reaches only its 8096/tcp, through the router
 rule `rule_jellyfin_guest` (`Allow-Jellyfin-Guest`, host_vars/prydwen.yml). Discovery
 (7359/udp broadcast) stays within the backend VLAN, so other VLANs enter the address by hand.

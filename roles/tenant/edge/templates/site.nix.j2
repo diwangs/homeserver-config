@@ -1,15 +1,17 @@
 # {{ ansible_managed }}
-# Public identity, image pin and upstreams for configuration.nix. The hostnames and
-# ACME contact come from the vault (group_vars/all/vars.yml) so they never sit in the
-# committed flake tree. JSON string literals are valid Nix strings, hence to_json.
+# Public identity and upstreams for configuration.nix. The hostnames and ACME contact
+# come from the vault (group_vars/all/vars.yml) so they never sit in the committed flake
+# tree. JSON string literals are valid Nix strings, hence to_json.
 # NO secrets belong here: this file is copied into /nix/store (world-readable) and
 # baked into the image. The DNS-01 token goes to a root-only runtime file
 # (tasks/secrets.yml).
 {
   acmeEmail = {{ acme_email | to_json }};
-  bunkerwebVersion = {{ bunkerweb_version | string | to_json }};
-  modsecurityEngine = {{ bunkerweb_modsecurity_engine | to_json }};
+  # The wildcard is *.us.<publicDomain>.
+  publicDomain = {{ public_domain | to_json }};
   httpsOnly = {{ public_https_only | bool | to_json }};
+  # CrowdSec AppSec: OWASP CRS blocking (true) or alerting only (false).
+  appsecCrsInband = {{ edge_appsec_crs_inband | bool | to_json }};
   matrixHostName = {{ matrix_hostname | to_json }};
   hermesHostName = {{ hermes_hostname | to_json }};
   seafileHostName = {{ seafile_hostname | to_json }};
@@ -23,8 +25,8 @@
   # Home Assistant is the exception: its backend ULA (no dmz NIC; the router forwards
   # dmz -> backend), and HA's own port 8123 rather than 80.
   hassUpstream = {{ hostvars['hass'].ansible_host | to_json }};
-  # The web UI is published on the edge's own dmz ULA only (LAN-reachable, not public).
-  uiBindAddress = {{ hostvars['bunkerweb'].ansible_host | to_json }};
-  # go2rtc's WebRTC media port on Frigate's dmz NIC, relayed by the edge (nginx stream).
-  frigateWebrtcUpstream = {{ bunkerweb_frigate_webrtc_upstream | to_json }};
+  # go2rtc's WebRTC media port on Frigate's dmz NIC, relayed by the edge (Envoy tcp_proxy).
+  frigateWebrtcUpstream = {{ edge_frigate_webrtc_upstream | to_json }};
+  # The home /48 ULA (from the edge's own address), never banned by CrowdSec.
+  homeUlaPrefix = {{ ((hostvars['edge'].ansible_host | split(':'))[0:3] | join(':') ~ '::/48') | to_json }};
 }

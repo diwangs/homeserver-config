@@ -22,7 +22,7 @@ matrix ansible_host=fd5a:715f:1edc:a706::27
 hermes ansible_host=fd5a:715f:1edc:a703::28
 hermes-gateway ansible_host=fd5a:715f:1edc:a706::29
 seafile ansible_host=fd5a:715f:1edc:a706::2a
-bunkerweb ansible_host=fd5a:715f:1edc:a706::2b
+edge ansible_host=fd5a:715f:1edc:a706::2b
 dav ansible_host=fd5a:715f:1edc:a706::2c
 iot ansible_host=fd5a:715f:1edc:a703::2d
 # Jellyfin reuses Nextcloud's vmid (103) and address (hostid 23).
@@ -41,7 +41,7 @@ matrix
 hermes
 hermes-gateway
 seafile
-bunkerweb
+edge
 dav
 iot
 jellyfin

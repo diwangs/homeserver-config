@@ -7,7 +7,7 @@ let
   gatewayAddress = "fd5a:715f:1edc:a706::29";
   agentAddress = "fd5a:715f:1edc:a703::28";
   homeserverName = site.matrixHostName;
-  # The public edge (roles/tenant/bunkerweb): terminates TLS for every *.us hostname,
+  # The public edge (roles/tenant/edge): terminates TLS for every *.us hostname,
   # including the homeserver's, and is the only client allowed on this guest's port 80.
   edgeAddress = site.edgeAddress;
   publicName = site.hermesHostName;

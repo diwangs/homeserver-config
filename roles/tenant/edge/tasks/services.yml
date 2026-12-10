@@ -1,0 +1,87 @@
+---
+# nixos-rebuild already (re)started every unit whose definition changed. What is left:
+# re-run the certificate order when the token changed on an existing guest, make sure
+# the long-running units are up, and check the result from inside the guest.
+
+# The order skips itself (ConditionPathExists) until the token exists, so on a new guest
+# its boot-time run is a no-op and nothing else re-triggers it. Run it on every pass: with
+# a valid certificate lego only renews when due, and a changed token is picked up.
+- name: Run the certificate order
+  ansible.builtin.systemd_service:
+    name: "acme-order-renew-{{ edge_acme_cert }}.service"
+    state: "{{ 'restarted' if edge_cloudflare_token is changed else 'started' }}"
+
+- name: Start the edge services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+  loop:
+    - crowdsec.service
+    - crowdsec-firewall-bouncer.service
+    - envoy-bouncer.service
+    - envoy.service
+
+# The first order (DNS-01 propagation) takes a few minutes; until it lands Envoy serves
+# the self-signed placeholder, which curl rejects. Each site must answer over TLS 1.3
+# with the real certificate, from its own filter chain (not 421), and the CrowdSec
+# bouncer must be answering ext_authz (not 403/503).
+- name: Wait for every site to answer over TLS 1.3 with the real certificate
+  ansible.builtin.command:
+    argv:
+      - curl
+      - --silent
+      - --show-error
+      - --tlsv1.3
+      - --max-time
+      - "10"
+      - --output
+      - /dev/null
+      - --write-out
+      - "%{http_code}"
+      - --resolve
+      - "{{ item }}:443:[::1]"
+      - "https://{{ item }}/"
+  register: edge_site_check
+  changed_when: false
+  until:
+    - edge_site_check.rc == 0
+    - edge_site_check.stdout | int >= 200
+    - edge_site_check.stdout | int < 500
+    - edge_site_check.stdout not in ['403', '421']
+  retries: 60
+  delay: 10
+  loop:
+    - "{{ matrix_hostname }}"
+    - "{{ hermes_hostname }}"
+    - "{{ seafile_hostname }}"
+    - "{{ dav_hostname }}"
+    - "{{ hass_hostname }}"
+  when: not ansible_check_mode
+
+- name: Check the CrowdSec central API registration
+  ansible.builtin.command:
+    argv: [cscli, capi, status]
+  register: edge_capi_status
+  changed_when: false
+  retries: 6
+  delay: 10
+  until: edge_capi_status.rc == 0
+  when: not ansible_check_mode
+
+- name: List the CrowdSec bouncers
+  ansible.builtin.command:
+    argv: [cscli, bouncers, list, --output, json]
+  register: edge_bouncers
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Require both bouncers to be registered
+  ansible.builtin.assert:
+    that:
+      - "'envoy' in names"
+      - "'crowdsec-firewall-bouncer' in names"
+    fail_msg: "Registered bouncers: {{ names }}"
+    quiet: true
+  vars:
+    names: "{{ edge_bouncers.stdout | from_json | map(attribute='name') | list }}"
+  when: not ansible_check_mode

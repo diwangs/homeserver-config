@@ -28,7 +28,7 @@
     #   - 1984 (go2rtc API) / 8554 (RTSP restream): backend (eth3) only.
     #   - 8555 WebRTC media, UDP and TCP: dmz (eth6) only. The router opens it to the
     #     internet on the dmz GUA ::22 (IPv6). Remote IPv4 clients come through the
-    #     BunkerWeb edge (CT110), which relays WAN tcp 8555 to this guest's dmz ULA.
+    #     edge (CT110), which relays WAN tcp 8555 to this guest's dmz ULA.
     network_mode: host
     volumes:
       - frigate_data:/data # For frigate.db to let disk spindown

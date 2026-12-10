@@ -49,7 +49,7 @@ roles/
     docker_host, portainer, cifs_mount, journald, disable_ssh
   tenant/               one role per tenant service
     nas, omada, frigate, seedbox, immich, matrix, hermes, hermes_gateway,
-    seafile, dav (Radicale), bunkerweb (the public HTTP(S) edge; see roles/tenant/bunkerweb/README.md),
+    seafile, dav (Radicale), edge (the public HTTP(S) edge, Envoy + CrowdSec; see roles/tenant/edge/README.md),
     hass (Home Assistant Container; see roles/tenant/hass/README.md),
     iot (Zigbee multiprotocol radio, Thread border router, Mosquitto, Zigbee2MQTT)
     jellyfin (media server, internal only; see roles/tenant/jellyfin/README.md)
@@ -63,7 +63,7 @@ The `host` inventory group contains `sentinel-lp` and `prydwen`; platform-specif
 plays target each host directly. Guests belong to `tenant_lxc`, with their
 connection settings in `group_vars/tenant_lxc.yml`.
 Home Assistant runs in Container mode in a NixOS LXC (CT113, `roles/tenant/hass`), public
-as `hass.us` behind the BunkerWeb edge. It replaced the HAOS VM (VM 200); its Zigbee, Thread
+as `hass.us` behind the edge. It replaced the HAOS VM (VM 200); its Zigbee, Thread
 and MQTT add-ons had already moved to the `iot` CT (`roles/tenant/iot/README.md`), which HA
 reaches over the backend.
 

@@ -15,7 +15,7 @@ let
   # the server is reached); changing serverName above is not.
   hostName = site.hostName;
 
-  # The public edge (roles/tenant/bunkerweb, CT110): terminates TLS for the hostname and
+  # The public edge (roles/tenant/edge, CT110): terminates TLS for the hostname and
   # is the only client allowed to reach the plain-HTTP origin below.
   edgeAddress = site.edgeAddress;
 
@@ -78,7 +78,7 @@ in
   networking = {
     domain = serverName;
     # Port 80 (the plain-HTTP origin) is open to the edge only. Nothing else listens;
-    # TLS, :443 and the public address all belong to roles/tenant/bunkerweb. nixos-fw
+    # TLS, :443 and the public address all belong to roles/tenant/edge. nixos-fw
     # is flushed and rebuilt on every firewall (re)start, so -A stays idempotent.
     firewall.extraCommands = ''
       ip6tables -A nixos-fw -p tcp --dport 80 -s ${edgeAddress} -j nixos-fw-accept
@@ -201,7 +201,7 @@ in
   };
 
   # ── Origin for the edge ───────────────────────────────────────────────────
-  # TLS is terminated by roles/tenant/bunkerweb (one *.us wildcard over DNS-01), which
+  # TLS is terminated by roles/tenant/edge (one *.us wildcard over DNS-01), which
   # proxies here over plain HTTP on the dmz. So there is no certificate, no ACME and no
   # :443/:8448 on this guest any more. Federation goes through :443 on the edge only:
   # the delegation (.well-known/matrix/server, here and at the apex) already says :443.

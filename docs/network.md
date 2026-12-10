@@ -43,11 +43,11 @@ For now, DHCP is the database.
 
 ## Public ingress
 - WAN -> DMZ is closed by default; only explicitly named hosts are opened (`host_vars/prydwen.yml`).
-- Public web services are CNAMEs to `edge.us`, the BunkerWeb edge (CT110). The HTTPS
+- Public web services are CNAMEs to `edge.us`, the edge (CT110: Envoy + CrowdSec). The HTTPS
   record at `edge.us` advertises HTTP/3 for first connections. IPv6 reaches the edge's
   GUA directly. IPv4 UDP and TCP 443 go through the router's DNAT and Jool static
   mappings to the edge ULA. Jool clients appear as `64:ff9b::<their IPv4>`.
-- BunkerWeb terminates TLS 1.3 with a wildcard certificate (DNS-01). All five public
+- Envoy terminates TLS 1.3 with a wildcard certificate (DNS-01). All five public
   web services support HTTP/3 on UDP 443 and HTTP/2 and HTTP/1.1 on TCP 443.
   WAN TCP 80 is closed.
 - Frigate's WebRTC media (TCP 8555) takes the same path; the edge relays it to go2rtc at L4.

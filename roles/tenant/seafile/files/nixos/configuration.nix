@@ -43,7 +43,7 @@ let
   dbHost = "seafile-mysql";
   redisHost = "seafile-redis";
 
-  # No TLS front on this guest: the public edge (roles/tenant/bunkerweb, CT110) terminates
+  # No TLS front on this guest: the public edge (roles/tenant/edge, CT110) terminates
   # TLS with the *.us wildcard and proxies to Seafile's own nginx (plain HTTP, port 80)
   # over the dmz. It is the only client allowed to reach that port (see the firewall).
   edgeAddress = site.edgeAddress;
@@ -213,7 +213,7 @@ in
   # ── Seafile stack ─────────────────────────────────────────────────────────
   # Follows upstream's docker/ce compose files (.env, seafile-server.yml, caddy.yml)
   # at the pinned seafile_version; compare them when upgrading. caddy.yml is replaced
-  # by the shared edge (roles/tenant/bunkerweb), so only seafile publishes a port (80).
+  # by the shared edge (roles/tenant/edge), so only seafile publishes a port (80).
   # SeaDoc, the notification server, Seafile AI and the metadata server are optional
   # upstream extensions and are not deployed.
   virtualisation.oci-containers.containers = {

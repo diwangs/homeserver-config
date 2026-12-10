@@ -3,6 +3,17 @@
 # yet. Runs on the Proxmox host (playbooks/init_proxmox.yml); create-once — an
 # existing container is left as is (state: present). Resources are read here only
 # to size the container at creation time; tasks/reconcile.yml owns them afterwards.
+#
+# Which vmids exist already: for those, create_guest.yml skips building and uploading the
+# OS template (a full image build plus a copy of several hundred MB per NixOS guest) and
+# the create call, and still runs the idempotent preparation steps below it.
+- name: List existing LXC guests
+  ansible.builtin.command:
+    argv: [pct, list]
+  register: proxmox_lxc_existing
+  changed_when: false
+  check_mode: false
+
 - name: Create LXC guests
   ansible.builtin.include_tasks: create_guest.yml
   loop: "{{ proxmox_lxc_guests }}"
@@ -10,3 +21,7 @@
     loop_var: proxmox_lxc_guest
   vars:
     proxmox_lxc_cfg: "{{ hostvars[proxmox_lxc_guest].proxmox_lxc }}"
+    # `pct list` prints a header, then one row per guest starting with its vmid.
+    proxmox_lxc_exists: >-
+      {{ (proxmox_lxc_cfg.vmid | string)
+         in (proxmox_lxc_existing.stdout_lines[1:] | map('split') | map('first') | list) }}

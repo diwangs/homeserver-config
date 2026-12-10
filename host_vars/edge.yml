@@ -2,19 +2,19 @@
 # LXC definition, consumed on the Proxmox host by roles/host/proxmox_lxc.
 proxmox_lxc:
   vmid: 110
-  hostname: bunkerweb
-  # Not a pveam Debian image: a NixOS tarball built from roles/tenant/bunkerweb/files/nixos by
-  # roles/tenant/bunkerweb/tasks/build_template.yml, which runs right before the create task.
+  hostname: edge
+  # Not a pveam Debian image: a NixOS tarball built from roles/tenant/edge/files/nixos by
+  # roles/tenant/edge/tasks/build_template.yml, which runs right before the create task.
   template: nixos
-  template_role: bunkerweb
+  template_role: edge
   # ostype=nixos stops Proxmox applying its Debian-style guest fixups.
   ostype: nixos
   nixos_path_shim: true
-  # Nix store + two Docker images (~1 GB) + the scheduler's SQLite DB and certificates.
+  # Nix store + CrowdSec's hub and SQLite DB + the certificate and access logs.
   disk: local-lvm:16
   cores: 2
-  # nginx + ModSecurity/CRS and the Python scheduler; the headroom is for
-  # nixos-rebuild evaluation.
+  # Envoy + CrowdSec (with the AppSec/CRS engine); the headroom is for nixos-rebuild
+  # evaluation.
   memory: 2048
   swap: 1024
   netif:
@@ -29,7 +29,7 @@ proxmox_lxc:
     net6: "name=eth6,bridge=vmbr1,tag=6,firewall=1,ip6=manual,hwaddr=BC:24:11:B0:0B:6E"
   unprivileged: true
   features:
-    - nesting=1 # Required to run docker, and by the Nix daemon's build sandbox
-  # No mounts: all state (config DB, certificates) is regenerable from this repo and
-  # Let's Encrypt, so it stays in a Docker volume on the rootfs.
+    - nesting=1 # Required by the Nix daemon's build sandbox
+  # No mounts: all state (CrowdSec's DB and registrations, certificates) is regenerable
+  # from this repo, the hub and Let's Encrypt, so it stays on the rootfs.
   # No networkd_interfaces: eth6 addressing ships inside the NixOS image.

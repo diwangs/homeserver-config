@@ -16,26 +16,26 @@
 - name: Create a temporary flake build directory
   ansible.builtin.tempfile:
     state: directory
-    suffix: bunkerweb-nixos
-  register: bunkerweb_build_dir
+    suffix: edge-nixos
+  register: edge_build_dir
   delegate_to: localhost
   changed_when: false
 
 - name: Stage the static flake tree
   ansible.builtin.copy:
     src: nixos/
-    dest: "{{ bunkerweb_build_dir.path }}/"
+    dest: "{{ edge_build_dir.path }}/"
     mode: "0644"
   delegate_to: localhost
   changed_when: false
 
 # site.nix carries the public identity (hostnames, ACME contact, upstreams) from the
-# vault plus the pinned image tags; it holds no secret (the build output goes into
+# vault; it holds no secret (the build output goes into
 # /nix/store and the template) and is not committed, so it is rendered beside the static tree.
 - name: Render the public identity module
   ansible.builtin.template:
     src: site.nix.j2
-    dest: "{{ bunkerweb_build_dir.path }}/site.nix"
+    dest: "{{ edge_build_dir.path }}/site.nix"
     mode: "0644"
   delegate_to: localhost
   changed_when: false
@@ -50,8 +50,8 @@
       --no-update-lock-file
       --no-link
       --print-out-paths
-      "path:{{ bunkerweb_build_dir.path }}#packages.x86_64-linux.proxmox-lxc"
-  register: bunkerweb_nix_build
+      "path:{{ edge_build_dir.path }}#packages.x86_64-linux.proxmox-lxc"
+  register: edge_nix_build
   delegate_to: localhost
   changed_when: false
 
@@ -59,13 +59,13 @@
 # so this has to recurse — the store path root holds only nix-support/ and tarball/.
 - name: Locate the built tarball
   ansible.builtin.find:
-    paths: "{{ bunkerweb_nix_build.stdout_lines | last }}"
+    paths: "{{ edge_nix_build.stdout_lines | last }}"
     patterns: "*.tar.xz"
     recurse: true
-  register: bunkerweb_tarball
+  register: edge_tarball
   delegate_to: localhost
   changed_when: false
-  failed_when: bunkerweb_tarball.files | length != 1
+  failed_when: edge_tarball.files | length != 1
 
 # Proxmox parses vztmpl names as <name>_<version>_<arch>. The NixOS version
 # (e.g. 26.11.20260828.83199d0) shows which nixpkgs a template came from, but it
@@ -75,21 +75,21 @@
 # created from rather than overwriting it.
 - name: Derive the template filename
   ansible.builtin.set_fact:
-    bunkerweb_template_version: >-
-      {{ bunkerweb_tarball.files[0].path | basename
+    edge_template_version: >-
+      {{ edge_tarball.files[0].path | basename
          | regex_replace('^nixos-image-lxc-proxmox-(.+)-[^-]+-linux\.tar\.xz$', '\1') }}
-    bunkerweb_template_build: >-
-      {{ (bunkerweb_nix_build.stdout_lines | last | basename).split('-') | first | truncate(8, true, '') }}
+    edge_template_build: >-
+      {{ (edge_nix_build.stdout_lines | last | basename).split('-') | first | truncate(8, true, '') }}
 
 - name: Set the template filename
   # proxmox_lxc_built_template is the contract with roles/host/proxmox_lxc, hence its prefix.
   ansible.builtin.set_fact: # noqa: var-naming[no-role-prefix]
-    proxmox_lxc_built_template: "nixos-bunkerweb_{{ bunkerweb_template_version }}.{{ bunkerweb_template_build }}_amd64.tar.xz"
-  failed_when: bunkerweb_template_version == (bunkerweb_tarball.files[0].path | basename)
+    proxmox_lxc_built_template: "nixos-edge_{{ edge_template_version }}.{{ edge_template_build }}_amd64.tar.xz"
+  failed_when: edge_template_version == (edge_tarball.files[0].path | basename)
 
 - name: Upload the template to Proxmox
   ansible.builtin.copy:
-    src: "{{ bunkerweb_tarball.files[0].path }}"
+    src: "{{ edge_tarball.files[0].path }}"
     dest: "/var/lib/vz/template/cache/{{ proxmox_lxc_built_template }}"
     mode: "0644"
     owner: root
@@ -97,7 +97,7 @@
 
 - name: Remove the temporary flake build directory
   ansible.builtin.file:
-    path: "{{ bunkerweb_build_dir.path }}"
+    path: "{{ edge_build_dir.path }}"
     state: absent
   delegate_to: localhost
   changed_when: false

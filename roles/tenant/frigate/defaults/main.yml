@@ -43,7 +43,7 @@ frigate_webrtc_stun_servers:
 # Extra go2rtc WebRTC ICE candidates (templates/config.yaml.j2), on top of the host
 # candidates go2rtc gathers on frigate_webrtc_interface. Only IPv4 needs one: this guest's
 # IPv4 is private (eth4, iot VLAN) behind the router's NAT, so go2rtc can't see the WAN
-# address. The router forwards WAN tcp 8555 to the BunkerWeb edge through Jool, and the
+# address. The router forwards WAN tcp 8555 to the edge through Jool, and the
 # edge relays it to go2rtc on the dmz ULA: remote IPv4 clients, TCP only.
 # All candidates are literal IPs, so every browser uses them (Firefox ignores hostname
 # candidates that aren't mDNS .local, RFC 8839; none are listed).

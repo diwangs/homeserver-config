@@ -3,7 +3,9 @@
   ansible.builtin.include_role:
     name: "{{ proxmox_lxc_cfg.template_role }}"
     tasks_from: build_template.yml
-  when: proxmox_lxc_cfg.template == 'nixos'
+  when:
+    - proxmox_lxc_cfg.template == 'nixos'
+    - not (proxmox_lxc_exists | bool)
 
 # proxmox_templates_debian13 is registered by roles/host/proxmox_templates earlier in the play.
 - name: Resolve the OS template for {{ proxmox_lxc_cfg.hostname }}
@@ -12,6 +14,7 @@
       local:vztmpl/{{ proxmox_lxc_built_template if proxmox_lxc_cfg.template == 'nixos'
       else proxmox_templates_debian13.stdout if proxmox_lxc_cfg.template == 'debian13'
       else proxmox_lxc_debian12_template }}
+  when: not (proxmox_lxc_exists | bool)
 
 - name: Create LXC container {{ proxmox_lxc_cfg.hostname }}
   community.proxmox.proxmox:
@@ -34,6 +37,7 @@
     onboot: true
     startup: "{{ proxmox_lxc_cfg.startup | default(omit) }}"
     state: present
+  when: not (proxmox_lxc_exists | bool)
 
 # Created here rather than left to the bind mount, which would otherwise land
 # root-owned and unwritable by the service.

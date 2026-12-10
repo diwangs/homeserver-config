@@ -23,7 +23,7 @@ let
   migratedMarker = "${stateDir}/migrated";
 
   # HA's HTTP server, plain HTTP. No TLS on this guest: the public edge
-  # (roles/tenant/bunkerweb, CT110) terminates TLS with the *.us wildcard and proxies here
+  # (roles/tenant/edge, CT110) terminates TLS with the *.us wildcard and proxies here
   # over the router's dmz -> backend forwarding. HA trusts X-Forwarded-For from the edge
   # only (http.trusted_proxies in /config/.storage/http).
   httpPort = 8123;
