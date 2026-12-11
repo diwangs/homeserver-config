@@ -7,8 +7,8 @@
 # System -> Backups), bump both values, rerun playbooks/configure.yml --limit hass.
 # Digest: `skopeo inspect --raw docker://ghcr.io/home-assistant/home-assistant:<tag> | sha256sum`,
 # or the Docker-Content-Digest header of the registry's manifest response.
-hass_version: 2026.11.2
-hass_image_digest: sha256:493a07e8f6530fc640223f4a0a5248f20a61ca2f718bb1d31efbf08a2c5ea28f
+hass_version: 2026.12.2
+hass_image_digest: sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d
 
 # Extra TCP/UDP ports Home Assistant itself listens on for clients on the home ULA range,
 # beyond 8123 (e.g. HomeKit Bridge 21063-21070, emulated_hue 80/8300); add what an

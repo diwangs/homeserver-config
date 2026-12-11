@@ -1,2 +1,2 @@
 # Verification
-- Lint and format with `ansible-lint` after every edit
+- Lint and format with `PYTHON_CPU_COUNT=1 ansible-lint --offline` after every edit
