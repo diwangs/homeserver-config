@@ -7,11 +7,12 @@ proxmox_lxc:
   template: debian12
   disk: local-lvm:200 # 200 GB for storing unfinished torrents
   cores: 1
-  memory: 256 # Spiked when moving files to NAS, lower results in oom
+  memory: 512 # Allow qBittorrent to start and access the NAS without OOM kills.
   swap: 1024
   netif:
-    # net0: DHCPv6
-    net0: "name=eth0,bridge=vmbr1,tag=3,firewall=1,ip6=dhcp"
+    # Preserve the MAC used by the router's DHCP reservation.
+    net0: "name=eth0,bridge=vmbr1,tag=3,firewall=1,ip6=dhcp,hwaddr=BC:24:11:F3:04:4C"
+  reconcile_netif: true
   unprivileged: false # Needed for SMB mounting
   features:
     - nesting=1 # Newer Systemd requires namespacing
